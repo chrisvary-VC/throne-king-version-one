@@ -1,19 +1,17 @@
-//
-//  ThroneKingTests.swift
-//  ThroneKingTests
-//
-//  Created by Chris Vary on 7/29/26.
-//
-
 import Testing
 @testable import ThroneKing
 
 struct ThroneKingTests {
-
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
-        // Swift Testing Documentation
-        // https://developer.apple.com/documentation/testing
+    @Test func prototypeContainsNearbyRestrooms() {
+        #expect(PrototypeData.restrooms.count >= 4)
     }
 
+    @Test func restroomScoresStayWithinFiveCrowns() {
+        #expect(PrototypeData.restrooms.allSatisfy { (1.0...5.0).contains($0.score) })
+    }
+
+    @Test func nearestThroneIsWalkable() {
+        let nearest = PrototypeData.restrooms.min { $0.walkMinutes < $1.walkMinutes }
+        #expect(nearest?.walkMinutes == 4)
+    }
 }

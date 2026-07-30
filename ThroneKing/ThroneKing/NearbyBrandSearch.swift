@@ -38,7 +38,7 @@ final class NearbyBrandSearch: ObservableObject {
         }
 
         let unique = Dictionary(grouping: discovered) {
-            "($0.name.lowercased())|(String(format: "%.4f", $0.latitude))|(String(format: "%.4f", $0.longitude))"
+            "\($0.name.lowercased())|\(String(format: "%.4f", $0.latitude))|\(String(format: "%.4f", $0.longitude))"
         }
         let sorted = unique.values.compactMap(\.first).sorted {
             $0.location.distance(from: center) < $1.location.distance(from: center)

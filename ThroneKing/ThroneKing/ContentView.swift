@@ -207,7 +207,7 @@ private struct MapHomeView: View {
 private struct BrandHeader: View {
     var body: some View {
         HStack(spacing: 10) {
-            CrownMark(size: 42)
+            OfficialBrandMark(size: 48)
             VStack(alignment: .leading, spacing: -2) {
                 Text("THRONEKING")
                     .font(.system(size: 20, weight: .black, design: .rounded))

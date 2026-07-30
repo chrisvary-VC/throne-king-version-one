@@ -23,6 +23,24 @@ enum TKColor {
     )
 }
 
+struct OfficialBrandMark: View {
+    var size: CGFloat = 46
+
+    var body: some View {
+        Image("ThroneKingOfficialLogo")
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                    .stroke(.white.opacity(0.24), lineWidth: 1)
+            }
+            .shadow(color: TKColor.navy.opacity(0.24), radius: 8, y: 4)
+            .accessibilityHidden(true)
+    }
+}
+
 struct CrownMark: View {
     var size: CGFloat = 36
 

@@ -1,0 +1,449 @@
+import SwiftUI
+import AuthenticationServices
+import CoreLocation
+
+struct VisitRecord: Identifiable, Codable {
+    let id: UUID
+    let placeName: String
+    let address: String
+    let kind: String
+    let date: Date
+
+    init(placeName: String, address: String, kind: String, date: Date = .now) {
+        id = UUID()
+        self.placeName = placeName
+        self.address = address
+        self.kind = kind
+        self.date = date
+    }
+}
+
+struct EarnedOffer: Identifiable, Codable {
+    let id: UUID
+    let merchant: String
+    let title: String
+    let detail: String
+    let symbol: String
+    let expiresAt: Date
+
+    init(merchant: String, title: String, detail: String, symbol: String, expiresAt: Date) {
+        id = UUID()
+        self.merchant = merchant
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.expiresAt = expiresAt
+    }
+
+    var timeRemaining: String {
+        let seconds = max(0, Int(expiresAt.timeIntervalSinceNow))
+        if seconds < 3_600 { return "\(max(1, seconds / 60))m left" }
+        return "\(seconds / 3_600)h \((seconds % 3_600) / 60)m left"
+    }
+}
+
+struct RoyalBadge: Identifiable {
+    let id: String
+    let symbol: String
+    let title: String
+}
+
+@MainActor
+final class SessionStore: ObservableObject {
+    @Published var hasIdentity = false
+    @Published var hasProfile = false
+    @Published var displayName = ""
+    @Published var username = ""
+    @Published var visits: [VisitRecord] = []
+    @Published var offers: [EarnedOffer] = []
+
+    private let defaults = UserDefaults.standard
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    init() {
+        username = defaults.string(forKey: "royalUsername") ?? ""
+        displayName = defaults.string(forKey: "displayName") ?? ""
+        hasProfile = !username.isEmpty
+        hasIdentity = hasProfile
+
+        if let data = defaults.data(forKey: "visitRecords"),
+           let decoded = try? decoder.decode([VisitRecord].self, from: data) {
+            visits = decoded
+        }
+        if let data = defaults.data(forKey: "earnedOffers"),
+           let decoded = try? decoder.decode([EarnedOffer].self, from: data) {
+            offers = decoded
+        }
+    }
+
+    func handleAppleAuthorization(_ result: Result<ASAuthorization, Error>) {
+        guard case .success(let authorization) = result,
+              let credential = authorization.credential as? ASAuthorizationAppleIDCredential else {
+            return
+        }
+        let components = credential.fullName
+        let name = [components?.givenName, components?.familyName]
+            .compactMap { $0 }
+            .joined(separator: " ")
+        displayName = name.isEmpty ? "Royal Traveler" : name
+        hasIdentity = true
+    }
+
+    func continueAsGuest() {
+        displayName = "Royal Traveler"
+        hasIdentity = true
+    }
+
+    func completeProfile(with proposedName: String) {
+        let cleaned = proposedName
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        guard cleaned.count >= 3 else { return }
+        username = String(cleaned.prefix(24))
+        hasProfile = true
+        defaults.set(username, forKey: "royalUsername")
+        defaults.set(displayName, forKey: "displayName")
+    }
+
+    func generatedUsername() -> String {
+        let first = displayName.split(separator: " ").first.map(String.init) ?? "Royal"
+        let stem = first == "Royal" ? "" : first
+        let titles = ["Sir", "Duke", "Baron", "Captain", "Count", "Royal"]
+        let nouns = ["FlushALot", "PorcelainPro", "ThroneRanger", "RestroomRoyal", "LooLegend", "BidetBoss"]
+        return "\([stem, titles.randomElement()!].filter { !$0.isEmpty }.joined())\(nouns.randomElement()!)"
+    }
+
+    func recordVisit(to restroom: Restroom, kind: String) -> EarnedOffer? {
+        visits.insert(
+            VisitRecord(placeName: restroom.name, address: restroom.address, kind: kind),
+            at: 0
+        )
+        persist()
+
+        let normalized = restroom.name.lowercased()
+        if normalized.contains("buc-ee") || normalized.contains("bucee") {
+            return EarnedOffer(
+                merchant: restroom.name,
+                title: "10% off Buc-ee's Nuggets",
+                detail: "A crunchy reward for a successful royal stop.",
+                symbol: "takeoutbag.and.cup.and.straw.fill",
+                expiresAt: .now.addingTimeInterval(2 * 3_600)
+            )
+        }
+        if normalized.contains("starbucks") {
+            return EarnedOffer(
+                merchant: restroom.name,
+                title: "Free size upgrade",
+                detail: "Make that royal refreshment one size grander.",
+                symbol: "cup.and.saucer.fill",
+                expiresAt: .now.addingTimeInterval(90 * 60)
+            )
+        }
+        return nil
+    }
+
+    func saveOffer(_ offer: EarnedOffer) {
+        guard !offers.contains(where: { $0.id == offer.id }) else { return }
+        offers.insert(offer, at: 0)
+        persist()
+    }
+
+    var badges: [RoyalBadge] {
+        var result = [RoyalBadge(id: "first", symbol: "crown.fill", title: "First Flush")]
+        if visits.count >= 3 {
+            result.append(RoyalBadge(id: "wanderer", symbol: "map.fill", title: "Throne Scout"))
+        }
+        if Set(visits.map(\.placeName)).count >= 2 {
+            result.append(RoyalBadge(id: "variety", symbol: "sparkles", title: "Royal Variety"))
+        }
+        if visits.contains(where: { $0.placeName.lowercased().contains("buc-ee") }) {
+            result.append(RoyalBadge(id: "beaver", symbol: "star.fill", title: "Beaver Believer"))
+        }
+        return result
+    }
+
+    private func persist() {
+        if let data = try? encoder.encode(visits) {
+            defaults.set(data, forKey: "visitRecords")
+        }
+        if let data = try? encoder.encode(offers) {
+            defaults.set(data, forKey: "earnedOffers")
+        }
+    }
+}
+
+struct AppEntryView: View {
+    @EnvironmentObject private var session: SessionStore
+    @State private var showingSplash = true
+
+    var body: some View {
+        Group {
+            if showingSplash {
+                SplashView()
+                    .transition(.opacity)
+            } else if !session.hasIdentity {
+                SignInView()
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if !session.hasProfile {
+                UsernameSetupView()
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                ContentView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: showingSplash)
+        .animation(.easeInOut(duration: 0.35), value: session.hasIdentity)
+        .animation(.easeInOut(duration: 0.35), value: session.hasProfile)
+        .task {
+            try? await Task.sleep(for: .seconds(1.5))
+            showingSplash = false
+        }
+    }
+}
+
+private struct SplashView: View {
+    @State private var glow = false
+
+    var body: some View {
+        ZStack {
+            TKColor.royalGradient.ignoresSafeArea()
+            Circle()
+                .fill(TKColor.gold.opacity(0.18))
+                .frame(width: 310, height: 310)
+                .blur(radius: 42)
+                .scaleEffect(glow ? 1.08 : 0.82)
+
+            VStack(spacing: 20) {
+                OfficialBrandMark(size: 150)
+                Text("THRONEKING")
+                    .font(.system(size: 34, weight: .black, design: .rounded))
+                    .tracking(2)
+                    .foregroundStyle(.white)
+                Text("Your royal relief awaits.")
+                    .font(.headline)
+                    .foregroundStyle(TKColor.paleGold)
+            }
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                glow = true
+            }
+        }
+    }
+}
+
+private struct SignInView: View {
+    @EnvironmentObject private var session: SessionStore
+
+    var body: some View {
+        ZStack {
+            TKColor.royalGradient.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 24) {
+                    Spacer(minLength: 54)
+                    OfficialBrandMark(size: 112)
+                    VStack(spacing: 9) {
+                        Text("Claim your throne.")
+                            .font(.largeTitle.weight(.black))
+                            .foregroundStyle(.white)
+                        Text("Sign in to keep your visits, badges and royal offers together.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.white.opacity(0.76))
+                    }
+
+                    VStack(spacing: 12) {
+                        SignInWithAppleButton(.continue) { request in
+                            request.requestedScopes = [.fullName, .email]
+                        } onCompletion: { result in
+                            session.handleAppleAuthorization(result)
+                        }
+                        .signInWithAppleButtonStyle(.white)
+                        .frame(height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                        Button("Try the prototype as a guest") {
+                            session.continueAsGuest()
+                        }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.top, 4)
+                    }
+                    .padding(20)
+                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 24))
+                    Spacer(minLength: 40)
+                }
+                .padding(.horizontal, 24)
+            }
+        }
+        .fontDesign(.rounded)
+    }
+}
+
+private struct UsernameSetupView: View {
+    @EnvironmentObject private var session: SessionStore
+    @State private var proposedName = ""
+
+    var body: some View {
+        ZStack {
+            TKColor.warmWhite.ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 24) {
+                    OfficialBrandMark(size: 100)
+                    VStack(spacing: 8) {
+                        Text("Choose your royal name")
+                            .font(.title.weight(.black))
+                        Text("Make your own, or let the court jester do the honors.")
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    TextField("Your royal name", text: $proposedName)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.title3.weight(.bold))
+                        .padding(16)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(TKColor.royalBlue.opacity(0.22))
+                        }
+
+                    Button {
+                        proposedName = session.generatedUsername()
+                    } label: {
+                        Label("Surprise me", systemImage: "wand.and.stars")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(RoyalButtonStyle())
+
+                    if !proposedName.isEmpty {
+                        Text("@\(proposedName)")
+                            .font(.title2.weight(.black))
+                            .foregroundStyle(TKColor.royalBlue)
+                            .padding()
+                    }
+
+                    Button("Enter the kingdom") {
+                        session.completeProfile(with: proposedName)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(TKColor.deepBlue)
+                    .controlSize(.large)
+                    .disabled(proposedName.filter { $0.isLetter || $0.isNumber }.count < 3)
+                }
+                .padding(28)
+            }
+        }
+        .fontDesign(.rounded)
+        .onAppear {
+            proposedName = session.generatedUsername()
+        }
+    }
+}
+
+struct CheckInView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var session: SessionStore
+    let restroom: Restroom
+    let userLocation: CLLocation?
+    let completion: (EarnedOffer?) -> Void
+    @State private var selection = "Poop"
+    @State private var recorded = false
+
+    private var isNearby: Bool {
+        #if DEBUG
+        if userLocation == nil { return true }
+        #endif
+        return (restroom.distanceInMiles(from: userLocation) ?? .infinity) <= 0.25
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            CrownMark(size: 62)
+            VStack(spacing: 5) {
+                Text("Check in to \(restroom.name)")
+                    .font(.title2.weight(.black))
+                    .multilineTextAlignment(.center)
+                Text(isNearby ? "You're close enough to claim this throne." : "Move within a quarter mile to check in.")
+                    .foregroundStyle(isNearby ? TKColor.success : .secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            Picker("Visit", selection: $selection) {
+                Text("Pee").tag("Pee")
+                Text("Poop").tag("Poop")
+                Text("Both").tag("Both")
+                Text("Inspect").tag("Inspect")
+            }
+            .pickerStyle(.segmented)
+
+            Button {
+                let offer = session.recordVisit(to: restroom, kind: selection)
+                recorded = true
+                completion(offer)
+                dismiss()
+            } label: {
+                Label(recorded ? "Checked in" : "Check in & log visit", systemImage: "mappin.and.ellipse")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(RoyalButtonStyle())
+            .disabled(!isNearby || recorded)
+
+            Text("Offers unlock only after a successful check-in.")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(22)
+        .royalScreen()
+    }
+}
+
+struct EarnedOfferView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var session: SessionStore
+    let offer: EarnedOffer
+    @State private var saved = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(systemName: offer.symbol)
+                .font(.system(size: 46))
+                .foregroundStyle(TKColor.navy)
+                .frame(width: 94, height: 94)
+                .background(TKColor.goldGradient, in: Circle())
+            VStack(spacing: 6) {
+                Text("A royal offer appears!")
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(TKColor.gold)
+                Text(offer.title)
+                    .font(.title.weight(.black))
+                    .multilineTextAlignment(.center)
+                Text(offer.detail)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Label(offer.timeRemaining, systemImage: "timer")
+                .font(.headline)
+                .foregroundStyle(TKColor.warning)
+
+            Button {
+                session.saveOffer(offer)
+                saved = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { dismiss() }
+            } label: {
+                Label(saved ? "Saved to profile" : "Save royal offer", systemImage: saved ? "checkmark" : "ticket.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(RoyalButtonStyle())
+            .disabled(saved)
+
+            Button("Not now") { dismiss() }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(24)
+        .royalScreen()
+    }
+}

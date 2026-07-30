@@ -1,6 +1,7 @@
 import SwiftUI
 import AuthenticationServices
 import CoreLocation
+import Combine
 
 struct VisitRecord: Identifiable, Codable {
     let id: UUID

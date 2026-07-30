@@ -354,9 +354,10 @@ struct CheckInView: View {
 
     private var isNearby: Bool {
         #if DEBUG
-        if userLocation == nil { return true }
-        #endif
+        return true
+        #else
         return (restroom.distanceInMiles(from: userLocation) ?? .infinity) <= 0.25
+        #endif
     }
 
     var body: some View {

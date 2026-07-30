@@ -180,7 +180,8 @@ private struct BrandHeader: View {
 
 private struct MapBackdrop: View {
     var body: some View {
-        ZStack {
+        GeometryReader { proxy in
+            ZStack {
             Color(red: 0.90, green: 0.92, blue: 0.91)
             Circle()
                 .fill(TKColor.success.opacity(0.13))
@@ -213,6 +214,9 @@ private struct MapBackdrop: View {
                 .background(.white, in: Circle())
                 .overlay(Circle().stroke(TKColor.royalBlue.opacity(0.25), lineWidth: 10))
                 .offset(x: -18, y: 44)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
     }

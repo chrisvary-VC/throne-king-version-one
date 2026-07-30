@@ -2,9 +2,12 @@ import SwiftUI
 import MapKit
 
 struct ContentView: View {
+    @EnvironmentObject private var session: SessionStore
     @State private var selectedTab = 0
     @State private var selectedRestroom: Restroom?
     @State private var showingFastLog = false
+    @State private var checkInRestroom: Restroom?
+    @State private var earnedOffer: EarnedOffer?
     @StateObject private var locationManager = LocationManager()
 
     var body: some View {
@@ -25,11 +28,11 @@ struct ContentView: View {
                 .tabItem { Label("Leaders", systemImage: "trophy.fill") }
                 .tag(2)
 
-            OffersView()
+            OffersView(session: session)
                 .tabItem { Label("Offers", systemImage: "ticket.fill") }
                 .tag(3)
 
-            ProfileView()
+            ProfileView(session: session)
                 .tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }
                 .tag(4)
         }
@@ -39,15 +42,30 @@ struct ContentView: View {
                 restroom: restroom,
                 userLocation: locationManager.location
             ) {
+                checkInRestroom = restroom
                 selectedRestroom = nil
-                showingFastLog = true
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showingFastLog) {
-            FastLogView()
-                .presentationDetents([.height(470)])
+        .sheet(item: $checkInRestroom) { restroom in
+            CheckInView(
+                session: session,
+                restroom: restroom,
+                userLocation: locationManager.location
+            ) { offer in
+                checkInRestroom = nil
+                guard let offer else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    earnedOffer = offer
+                }
+            }
+            .presentationDetents([.height(430)])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $earnedOffer) { offer in
+            EarnedOfferView(session: session, offer: offer)
+                .presentationDetents([.height(520)])
                 .presentationDragIndicator(.visible)
         }
     }
@@ -60,6 +78,11 @@ private struct MapHomeView: View {
     @State private var showingFilters = false
     @State private var showingList = false
     @State private var hasCenteredOnUser = false
+    @StateObject private var nearbySearch = NearbyBrandSearch()
+    @State private var currentRegion = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 32.9662, longitude: -96.8897),
+        span: MKCoordinateSpan(latitudeDelta: 0.055, longitudeDelta: 0.055)
+    )
     @State private var cameraPosition: MapCameraPosition = .region(
         MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 32.9662, longitude: -96.8897),
@@ -71,7 +94,7 @@ private struct MapHomeView: View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition) {
                 UserAnnotation()
-                ForEach(PrototypeData.restrooms) { restroom in
+                ForEach(nearbySearch.restrooms) { restroom in
                     Annotation(restroom.name, coordinate: restroom.coordinate) {
                         Button {
                             selectedRestroom = restroom
@@ -91,7 +114,30 @@ private struct MapHomeView: View {
                 MapCompass()
                 MapScaleView()
             }
+            .onMapCameraChange(frequency: .onEnd) { context in
+                currentRegion = context.region
+            }
             .ignoresSafeArea(edges: .top)
+            .overlay(alignment: .trailing) {
+                VStack(spacing: 0) {
+                    Button { zoom(by: 0.55) } label: {
+                        Image(systemName: "plus")
+                            .frame(width: 46, height: 44)
+                    }
+                    Divider().frame(width: 30)
+                    Button { zoom(by: 1.8) } label: {
+                        Image(systemName: "minus")
+                            .frame(width: 46, height: 44)
+                    }
+                }
+                .font(.headline.weight(.black))
+                .foregroundStyle(TKColor.royalBlue)
+                .background(.white, in: RoundedRectangle(cornerRadius: 15))
+                .shadow(color: TKColor.navy.opacity(0.18), radius: 10, y: 4)
+                .padding(.trailing, 16)
+                .offset(y: 54)
+                .accessibilityElement(children: .contain)
+            }
 
             VStack(spacing: 12) {
                 BrandHeader()
@@ -160,9 +206,10 @@ private struct MapHomeView: View {
                     Spacer()
 
                     Button {
-                        selectedRestroom = PrototypeData.nearestRestroom(
-                            to: locationManager.location
-                        )
+                        selectedRestroom = nearbySearch.restrooms.min {
+                            ($0.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude) <
+                            ($1.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude)
+                        }
                     } label: {
                         Label("Nearest Throne", systemImage: "figure.walk")
                     }
@@ -176,15 +223,18 @@ private struct MapHomeView: View {
         .sheet(isPresented: $showingList) {
             NearbyListView(
                 selectedRestroom: $selectedRestroom,
-                userLocation: locationManager.location
+                userLocation: locationManager.location,
+                restrooms: nearbySearch.restrooms
             )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .task {
             locationManager.requestLocationAccess()
+            await nearbySearch.search(near: locationManager.location)
         }
         .onReceive(locationManager.$location) { location in
+            Task { await nearbySearch.search(near: location) }
             guard location != nil, !hasCenteredOnUser else { return }
             centerOnUser()
         }
@@ -193,13 +243,24 @@ private struct MapHomeView: View {
     private func centerOnUser() {
         guard let coordinate = locationManager.location?.coordinate else { return }
         hasCenteredOnUser = true
+        currentRegion = MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
+        )
         withAnimation(.easeInOut(duration: 0.45)) {
-            cameraPosition = .region(
-                MKCoordinateRegion(
-                    center: coordinate,
-                    span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
-                )
-            )
+            cameraPosition = .region(currentRegion)
+        }
+    }
+
+    private func zoom(by factor: Double) {
+        let latitudeDelta = min(1.5, max(0.003, currentRegion.span.latitudeDelta * factor))
+        let longitudeDelta = min(1.5, max(0.003, currentRegion.span.longitudeDelta * factor))
+        currentRegion.span = MKCoordinateSpan(
+            latitudeDelta: latitudeDelta,
+            longitudeDelta: longitudeDelta
+        )
+        withAnimation(.easeInOut(duration: 0.25)) {
+            cameraPosition = .region(currentRegion)
         }
     }
 }
@@ -305,6 +366,7 @@ private struct NearbyListView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selectedRestroom: Restroom?
     let userLocation: CLLocation?
+    let restrooms: [Restroom]
 
     var body: some View {
         NavigationStack {
@@ -340,7 +402,7 @@ private struct NearbyListView: View {
     }
 
     private var sortedRestrooms: [Restroom] {
-        PrototypeData.restrooms.sorted {
+        restrooms.sorted {
             ($0.distanceInMiles(from: userLocation) ?? .greatestFiniteMagnitude) <
             ($1.distanceInMiles(from: userLocation) ?? .greatestFiniteMagnitude)
         }
@@ -635,35 +697,46 @@ private struct LeaderboardView: View {
 }
 
 private struct OffersView: View {
+    @ObservedObject var session: SessionStore
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    ForEach(PrototypeData.offers) { offer in
+                    if session.offers.isEmpty {
                         RoyalCard {
-                            VStack(alignment: .leading, spacing: 14) {
-                                HStack {
+                            VStack(spacing: 14) {
+                                Image(systemName: "lock.fill")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(TKColor.gold)
+                                Text("No royal offers yet")
+                                    .font(.title3.weight(.black))
+                                Text("Check in at a participating Buc-ee's or Starbucks. Offers never appear just because you opened a map pin.")
+                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        ForEach(session.offers) { offer in
+                            RoyalCard {
+                                HStack(spacing: 14) {
                                     Image(systemName: offer.symbol)
-                                        .font(.title)
+                                        .font(.title2)
                                         .foregroundStyle(TKColor.royalBlue)
                                         .frame(width: 52, height: 52)
                                         .background(TKColor.royalBlue.opacity(0.09), in: Circle())
-                                    VStack(alignment: .leading, spacing: 3) {
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text(offer.merchant.uppercased())
                                             .font(.caption.weight(.black))
                                             .foregroundStyle(.secondary)
                                         Text(offer.title)
-                                            .font(.title3.weight(.black))
+                                            .font(.headline)
+                                        Label(offer.timeRemaining, systemImage: "timer")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(TKColor.warning)
                                     }
                                     Spacer()
-                                }
-                                HStack {
-                                    Label(offer.expires, systemImage: "clock.fill")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(TKColor.warning)
-                                    Spacer()
-                                    Button("Save offer") { }
-                                        .buttonStyle(RoyalButtonStyle(compact: true))
                                 }
                             }
                         }
@@ -678,12 +751,8 @@ private struct OffersView: View {
 }
 
 private struct ProfileView: View {
-    private let stats = [
-        ("28", "Visits"),
-        ("17", "Thrones"),
-        ("7", "Day streak"),
-        ("2,675", "Points")
-    ]
+    @ObservedObject var session: SessionStore
+    @State private var section = "Visits"
 
     var body: some View {
         NavigationStack {
@@ -695,51 +764,79 @@ private struct ProfileView: View {
                                 .fill(TKColor.royalGradient)
                                 .frame(width: 92, height: 92)
                                 .overlay {
-                                    Text("CV")
+                                    Text(initials)
                                         .font(.title.weight(.black))
                                         .foregroundStyle(.white)
                                 }
                             CrownMark(size: 34)
                         }
-                        Text("ChrisTheConqueror")
+                        Text(session.username)
                             .font(.title2.weight(.black))
-                        Text("PORCELAIN KNIGHT • LEVEL 4")
+                        Text("PORCELAIN KNIGHT • LEVEL \(max(1, session.visits.count / 5 + 1))")
                             .font(.caption.weight(.black))
                             .foregroundStyle(TKColor.gold)
                     }
 
                     RoyalCard {
                         HStack {
-                            ForEach(stats, id: \.1) { stat in
-                                VStack(spacing: 4) {
-                                    Text(stat.0)
-                                        .font(.headline.weight(.black))
-                                    Text(stat.1)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                            profileStat("\(session.visits.count)", "Visits")
+                            profileStat("\(Set(session.visits.map(\.placeName)).count)", "Thrones")
+                            profileStat("\(session.badges.count)", "Badges")
+                            profileStat("\(session.offers.count)", "Offers")
+                        }
+                    }
+
+                    Picker("Profile section", selection: $section) {
+                        Text("Visits").tag("Visits")
+                        Text("Badges").tag("Badges")
+                        Text("Offers").tag("Offers")
+                    }
+                    .pickerStyle(.segmented)
+
+                    if section == "Visits" {
+                        if session.visits.isEmpty {
+                            emptyCard("No visits yet", "Check in at a map location to begin your reign.", "mappin.slash")
+                        } else {
+                            ForEach(session.visits) { visit in
+                                RoyalCard {
+                                    HStack {
+                                        Image(systemName: "mappin.circle.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(TKColor.royalBlue)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(visit.placeName).font(.headline)
+                                            Text("\(visit.kind) • \(visit.date.formatted(date: .abbreviated, time: .shortened))")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
                                 }
-                                .frame(maxWidth: .infinity)
                             }
                         }
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("BADGE CABINET")
-                            .font(.caption.weight(.black))
-                            .foregroundStyle(.secondary)
-                        HStack {
-                            Badge(symbol: "crown.fill", title: "First Flush")
-                            Badge(symbol: "map.fill", title: "Explorer")
-                            Badge(symbol: "flame.fill", title: "Hot Streak")
-                            Badge(symbol: "star.fill", title: "Helpful")
+                    } else if section == "Badges" {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92))], spacing: 16) {
+                            ForEach(session.badges) { badge in
+                                Badge(symbol: badge.symbol, title: badge.title)
+                            }
                         }
-                    }
-
-                    RoyalCard {
-                        VStack(spacing: 14) {
-                            ProfileRow(icon: "lock.shield.fill", title: "Privacy & sharing")
-                            Divider()
-                            ProfileRow(icon: "gearshape.fill", title: "Royal settings")
+                    } else {
+                        if session.offers.isEmpty {
+                            emptyCard("The offer vault is empty", "Saved check-in rewards will appear here.", "ticket")
+                        } else {
+                            ForEach(session.offers) { offer in
+                                RoyalCard {
+                                    HStack {
+                                        Image(systemName: offer.symbol)
+                                            .foregroundStyle(TKColor.gold)
+                                        VStack(alignment: .leading) {
+                                            Text(offer.title).font(.headline)
+                                            Text(offer.merchant).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -747,6 +844,30 @@ private struct ProfileView: View {
             }
             .navigationTitle("Your Reign")
             .royalScreen()
+        }
+    }
+
+    private var initials: String {
+        let parts = session.username.prefix(2)
+        return String(parts).uppercased()
+    }
+
+    private func profileStat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value).font(.headline.weight(.black))
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func emptyCard(_ title: String, _ detail: String, _ symbol: String) -> some View {
+        RoyalCard {
+            VStack(spacing: 10) {
+                Image(systemName: symbol).font(.title).foregroundStyle(TKColor.gold)
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 }

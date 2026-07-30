@@ -1,15 +1,18 @@
 import SwiftUI
+import MapKit
 
 struct ContentView: View {
     @State private var selectedTab = 0
     @State private var selectedRestroom: Restroom?
     @State private var showingFastLog = false
+    @StateObject private var locationManager = LocationManager()
 
     var body: some View {
         TabView(selection: $selectedTab) {
             MapHomeView(
                 selectedRestroom: $selectedRestroom,
-                showingFastLog: $showingFastLog
+                showingFastLog: $showingFastLog,
+                locationManager: locationManager
             )
             .tabItem { Label("Map", systemImage: "map.fill") }
             .tag(0)
@@ -32,7 +35,10 @@ struct ContentView: View {
         }
         .tint(TKColor.deepBlue)
         .sheet(item: $selectedRestroom) { restroom in
-            RestroomDetailView(restroom: restroom) {
+            RestroomDetailView(
+                restroom: restroom,
+                userLocation: locationManager.location
+            ) {
                 selectedRestroom = nil
                 showingFastLog = true
             }
@@ -50,30 +56,42 @@ struct ContentView: View {
 private struct MapHomeView: View {
     @Binding var selectedRestroom: Restroom?
     @Binding var showingFastLog: Bool
+    @ObservedObject var locationManager: LocationManager
     @State private var showingFilters = false
     @State private var showingList = false
+    @State private var hasCenteredOnUser = false
+    @State private var cameraPosition: MapCameraPosition = .region(
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 32.9662, longitude: -96.8897),
+            span: MKCoordinateSpan(latitudeDelta: 0.055, longitudeDelta: 0.055)
+        )
+    )
 
     var body: some View {
         ZStack(alignment: .top) {
-            MapBackdrop()
-
-            GeometryReader { proxy in
+            Map(position: $cameraPosition) {
+                UserAnnotation()
                 ForEach(PrototypeData.restrooms) { restroom in
-                    Button {
-                        selectedRestroom = restroom
-                    } label: {
-                        MapPin(restroom: restroom)
+                    Annotation(restroom.name, coordinate: restroom.coordinate) {
+                        Button {
+                            selectedRestroom = restroom
+                        } label: {
+                            MapPin(restroom: restroom)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "\(restroom.name), \(restroom.score) crown score, " +
+                            restroom.distanceDescription(from: locationManager.location)
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .position(
-                        x: proxy.size.width * restroom.positionX,
-                        y: proxy.size.height * restroom.positionY
-                    )
-                    .accessibilityLabel("\(restroom.name), \(restroom.score) crown score")
                 }
             }
-            .padding(.top, 132)
-            .padding(.bottom, 160)
+            .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
+            .mapControls {
+                MapCompass()
+                MapScaleView()
+            }
+            .ignoresSafeArea(edges: .top)
 
             VStack(spacing: 12) {
                 BrandHeader()
@@ -98,16 +116,35 @@ private struct MapHomeView: View {
                     .buttonStyle(.plain)
                     .popover(isPresented: $showingFilters) {
                         FilterPreview()
-                            .presentationCompactAdaptation(.popover)
+                        .presentationCompactAdaptation(.popover)
                     }
                 }
                 .padding(.horizontal, 16)
+
+                if locationManager.authorizationStatus == .denied ||
+                    locationManager.authorizationStatus == .restricted {
+                    LocationStatusBanner()
+                        .padding(.horizontal, 16)
+                }
             }
 
             VStack {
                 Spacer()
 
                 HStack(spacing: 10) {
+                    Button {
+                        locationManager.refreshLocation()
+                        centerOnUser()
+                    } label: {
+                        Image(systemName: "location.fill")
+                            .font(.headline)
+                            .foregroundStyle(TKColor.royalBlue)
+                            .frame(width: 46, height: 46)
+                            .background(.white, in: Circle())
+                            .shadow(color: TKColor.navy.opacity(0.15), radius: 10, y: 4)
+                    }
+                    .accessibilityLabel("Center map on my location")
+
                     Button {
                         showingList = true
                     } label: {
@@ -123,9 +160,9 @@ private struct MapHomeView: View {
                     Spacer()
 
                     Button {
-                        selectedRestroom = PrototypeData.restrooms.min {
-                            $0.walkMinutes < $1.walkMinutes
-                        }
+                        selectedRestroom = PrototypeData.nearestRestroom(
+                            to: locationManager.location
+                        )
                     } label: {
                         Label("Nearest Throne", systemImage: "figure.walk")
                     }
@@ -135,11 +172,34 @@ private struct MapHomeView: View {
                 .padding(.bottom, 12)
             }
         }
-        .royalScreen()
+        .fontDesign(.rounded)
         .sheet(isPresented: $showingList) {
-            NearbyListView(selectedRestroom: $selectedRestroom)
+            NearbyListView(
+                selectedRestroom: $selectedRestroom,
+                userLocation: locationManager.location
+            )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .task {
+            locationManager.requestLocationAccess()
+        }
+        .onReceive(locationManager.$location) { location in
+            guard location != nil, !hasCenteredOnUser else { return }
+            centerOnUser()
+        }
+    }
+
+    private func centerOnUser() {
+        guard let coordinate = locationManager.location?.coordinate else { return }
+        hasCenteredOnUser = true
+        withAnimation(.easeInOut(duration: 0.45)) {
+            cameraPosition = .region(
+                MKCoordinateRegion(
+                    center: coordinate,
+                    span: MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
+                )
+            )
         }
     }
 }
@@ -178,50 +238,6 @@ private struct BrandHeader: View {
     }
 }
 
-private struct MapBackdrop: View {
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-            Color(red: 0.90, green: 0.92, blue: 0.91)
-            Circle()
-                .fill(TKColor.success.opacity(0.13))
-                .frame(width: 260)
-                .offset(x: -120, y: 210)
-            Circle()
-                .fill(TKColor.success.opacity(0.10))
-                .frame(width: 190)
-                .offset(x: 145, y: -120)
-
-            ForEach(-2...3, id: \.self) { index in
-                Capsule()
-                    .fill(.white.opacity(0.92))
-                    .frame(width: 620, height: index.isMultiple(of: 2) ? 20 : 13)
-                    .rotationEffect(.degrees(Double(index * 18)))
-                    .offset(x: CGFloat(index * 30), y: CGFloat(index * 105))
-                    .overlay {
-                        Capsule()
-                            .stroke(Color.gray.opacity(0.18), lineWidth: 1)
-                            .frame(width: 620, height: index.isMultiple(of: 2) ? 20 : 13)
-                            .rotationEffect(.degrees(Double(index * 18)))
-                            .offset(x: CGFloat(index * 30), y: CGFloat(index * 105))
-                    }
-            }
-
-            Image(systemName: "location.fill")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(TKColor.royalBlue)
-                .padding(10)
-                .background(.white, in: Circle())
-                .overlay(Circle().stroke(TKColor.royalBlue.opacity(0.25), lineWidth: 10))
-                .offset(x: -18, y: 44)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
-        }
-        .ignoresSafeArea()
-    }
-}
-
 private struct MapPin: View {
     let restroom: Restroom
 
@@ -245,6 +261,21 @@ private struct MapPin: View {
                 .background(.white, in: Capsule())
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 2)
         }
+    }
+}
+
+private struct LocationStatusBanner: View {
+    var body: some View {
+        Label(
+            "Location is off. Showing the Carrollton demo area.",
+            systemImage: "location.slash.fill"
+        )
+        .font(.caption.weight(.bold))
+        .foregroundStyle(TKColor.navy)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -273,10 +304,11 @@ private struct FilterPreview: View {
 private struct NearbyListView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var selectedRestroom: Restroom?
+    let userLocation: CLLocation?
 
     var body: some View {
         NavigationStack {
-            List(PrototypeData.restrooms) { restroom in
+            List(sortedRestrooms) { restroom in
                 Button {
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
@@ -289,7 +321,11 @@ private struct NearbyListView: View {
                             Text(restroom.name)
                                 .font(.headline)
                                 .foregroundStyle(TKColor.navy)
-                            Text("\(restroom.walkMinutes) min walk • \(restroom.access.rawValue)")
+                            Text(
+                                "\(restroom.distanceDescription(from: userLocation)) • " +
+                                "\(restroom.walkMinutes(from: userLocation)) min walk • " +
+                                restroom.access.rawValue
+                            )
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -302,10 +338,18 @@ private struct NearbyListView: View {
             .navigationTitle("Nearby Thrones")
         }
     }
+
+    private var sortedRestrooms: [Restroom] {
+        PrototypeData.restrooms.sorted {
+            ($0.distanceInMiles(from: userLocation) ?? .greatestFiniteMagnitude) <
+            ($1.distanceInMiles(from: userLocation) ?? .greatestFiniteMagnitude)
+        }
+    }
 }
 
 private struct RestroomDetailView: View {
     let restroom: Restroom
+    let userLocation: CLLocation?
     let logAction: () -> Void
 
     var body: some View {
@@ -316,7 +360,13 @@ private struct RestroomDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(restroom.name)
                             .font(.title2.weight(.black))
-                        Text("\(restroom.category) • \(restroom.distance)")
+                        Text(
+                            "\(restroom.category) • " +
+                            restroom.distanceDescription(from: userLocation)
+                        )
+                            .foregroundStyle(.secondary)
+                        Text(restroom.address)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()

@@ -1,7 +1,7 @@
 import Foundation
 
 struct Restroom: Identifiable, Hashable {
-    enum Access: String {
+    enum Access: String, Hashable {
         case publicAccess = "Public"
         case customers = "Customers"
         case code = "Code needed"

@@ -9,9 +9,12 @@ import SwiftUI
 
 @main
 struct ThroneKingApp: App {
+    @StateObject private var session = SessionStore()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppEntryView()
+                .environmentObject(session)
         }
     }
 }

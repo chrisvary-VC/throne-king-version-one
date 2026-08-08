@@ -26,20 +26,56 @@ struct EarnedOffer: Identifiable, Codable {
     let detail: String
     let symbol: String
     let expiresAt: Date
+    let productChoices: [String]
+    let upcCodes: [String: String]
+    let redemptionInstructions: String
 
-    init(merchant: String, title: String, detail: String, symbol: String, expiresAt: Date) {
+    init(
+        merchant: String,
+        title: String,
+        detail: String,
+        symbol: String,
+        expiresAt: Date,
+        productChoices: [String] = [],
+        upcCodes: [String: String] = [:],
+        redemptionInstructions: String = "Show this offer at checkout."
+    ) {
         id = UUID()
         self.merchant = merchant
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.expiresAt = expiresAt
+        self.productChoices = productChoices
+        self.upcCodes = upcCodes
+        self.redemptionInstructions = redemptionInstructions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, merchant, title, detail, symbol, expiresAt, productChoices, upcCodes, redemptionInstructions
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        merchant = try values.decode(String.self, forKey: .merchant)
+        title = try values.decode(String.self, forKey: .title)
+        detail = try values.decode(String.self, forKey: .detail)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        expiresAt = try values.decode(Date.self, forKey: .expiresAt)
+        productChoices = try values.decodeIfPresent([String].self, forKey: .productChoices) ?? []
+        upcCodes = try values.decodeIfPresent([String: String].self, forKey: .upcCodes) ?? [:]
+        redemptionInstructions = try values.decodeIfPresent(String.self, forKey: .redemptionInstructions) ?? "Show this offer at checkout."
     }
 
     var timeRemaining: String {
         let seconds = max(0, Int(expiresAt.timeIntervalSinceNow))
         if seconds < 3_600 { return "\(max(1, seconds / 60))m left" }
         return "\(seconds / 3_600)h \((seconds % 3_600) / 60)m left"
+    }
+
+    func upc(for product: String) -> String? {
+        upcCodes[product]
     }
 }
 
@@ -122,26 +158,51 @@ final class SessionStore: ObservableObject {
         )
         persist()
 
-        let normalized = restroom.name.lowercased()
-        if normalized.contains("buc-ee") || normalized.contains("bucee") {
+        switch restroom.locationBrand {
+        case .bucees:
             return EarnedOffer(
                 merchant: restroom.name,
-                title: "10% off Buc-ee's Nuggets",
-                detail: "A crunchy reward for a successful royal stop.",
+                title: "Choose a Buc-ee's reward",
+                detail: "Pick one eligible product and show its UPC-style code at the counter.",
                 symbol: "takeoutbag.and.cup.and.straw.fill",
-                expiresAt: .now.addingTimeInterval(2 * 3_600)
+                expiresAt: .now.addingTimeInterval(2 * 3_600),
+                productChoices: ["Beaver Nuggets", "Beef Jerky", "Buc-ee's Fudge"],
+                upcCodes: [
+                    "Beaver Nuggets": "TK-BUC-0010",
+                    "Beef Jerky": "TK-BUC-0027",
+                    "Buc-ee's Fudge": "TK-BUC-0042"
+                ],
+                redemptionInstructions: "Present this ThroneKing code to a participating Buc-ee's cashier. Prototype code only."
             )
-        }
-        if normalized.contains("starbucks") {
+        case .starbucks:
             return EarnedOffer(
                 merchant: restroom.name,
                 title: "Free size upgrade",
-                detail: "Make that royal refreshment one size grander.",
+                detail: "Upgrade one handcrafted beverage by one size.",
                 symbol: "cup.and.saucer.fill",
-                expiresAt: .now.addingTimeInterval(90 * 60)
+                expiresAt: .now.addingTimeInterval(90 * 60),
+                productChoices: ["Any handcrafted beverage"],
+                upcCodes: ["Any handcrafted beverage": "TK-SBUX-0101"],
+                redemptionInstructions: "Present this ThroneKing code to a participating Starbucks cashier. Prototype code only."
             )
+        case .shell, .exxon, .chevron, .valero, .quikTrip, .loves, .pilot, .circleK, .raceTrac, .murphyUSA, .sevenEleven, .texaco, .phillips66, .conoco, .marathon:
+            let brand = restroom.locationBrand.displayName
+            return EarnedOffer(
+                merchant: restroom.name,
+                title: "(brand) road-trip reward",
+                detail: "Save on a fountain drink or packaged snack after checking in.",
+                symbol: "takeoutbag.and.cup.and.straw.fill",
+                expiresAt: .now.addingTimeInterval(2 * 3_600),
+                productChoices: ["Fountain drink", "Packaged snack"],
+                upcCodes: [
+                    "Fountain drink": "TK-\(brand.uppercased().filter { $0.isLetter })-DRINK",
+                    "Packaged snack": "TK-\(brand.uppercased().filter { $0.isLetter })-SNACK"
+                ],
+                redemptionInstructions: "Present this ThroneKing code at a participating (brand) checkout. Prototype code only."
+            )
+        case .unknown:
+            return nil
         }
-        return nil
     }
 
     func saveOffer(_ offer: EarnedOffer) {
@@ -407,45 +468,89 @@ struct EarnedOfferView: View {
     @ObservedObject var session: SessionStore
     let offer: EarnedOffer
     @State private var saved = false
+    @State private var selectedProduct = ""
+
+    private var chosenProduct: String {
+        selectedProduct.isEmpty ? (offer.productChoices.first ?? "") : selectedProduct
+    }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: offer.symbol)
-                .font(.system(size: 46))
-                .foregroundStyle(TKColor.navy)
-                .frame(width: 94, height: 94)
-                .background(TKColor.goldGradient, in: Circle())
-            VStack(spacing: 6) {
-                Text("A royal offer appears!")
-                    .font(.caption.weight(.black))
-                    .foregroundStyle(TKColor.gold)
-                Text(offer.title)
-                    .font(.title.weight(.black))
-                    .multilineTextAlignment(.center)
-                Text(offer.detail)
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: offer.symbol)
+                    .font(.system(size: 42))
+                    .foregroundStyle(TKColor.navy)
+                    .frame(width: 86, height: 86)
+                    .background(TKColor.goldGradient, in: Circle())
+
+                VStack(spacing: 6) {
+                    Text("A royal offer appears!")
+                        .font(.caption.weight(.black))
+                        .foregroundStyle(TKColor.gold)
+                    Text(offer.title)
+                        .font(.title2.weight(.black))
+                        .multilineTextAlignment(.center)
+                    Text(offer.detail)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                if offer.productChoices.count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Choose your product")
+                            .font(.subheadline.weight(.black))
+                        Picker("Product", selection: $selectedProduct) {
+                            ForEach(offer.productChoices, id: \.self) { product in
+                                Text(product).tag(product)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .background(TKColor.royalBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+
+                if let code = offer.upc(for: chosenProduct) {
+                    VStack(spacing: 5) {
+                        Text("REDEEM CODE")
+                            .font(.caption2.weight(.black))
+                            .foregroundStyle(.secondary)
+                        Text(code)
+                            .font(.system(.title3, design: .monospaced).weight(.black))
+                            .foregroundStyle(TKColor.deepBlue)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 10)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(TKColor.gold, lineWidth: 2))
+                        Text(offer.redemptionInstructions)
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Label(offer.timeRemaining, systemImage: "timer")
+                    .font(.headline)
+                    .foregroundStyle(TKColor.warning)
+
+                Button {
+                    session.saveOffer(offer)
+                    saved = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { dismiss() }
+                } label: {
+                    Label(saved ? "Saved to profile" : "Save royal offer", systemImage: saved ? "checkmark" : "ticket.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RoyalButtonStyle())
+                .disabled(saved)
+
+                Button("Not now") { dismiss() }
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
             }
-            Label(offer.timeRemaining, systemImage: "timer")
-                .font(.headline)
-                .foregroundStyle(TKColor.warning)
-
-            Button {
-                session.saveOffer(offer)
-                saved = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { dismiss() }
-            } label: {
-                Label(saved ? "Saved to profile" : "Save royal offer", systemImage: saved ? "checkmark" : "ticket.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(RoyalButtonStyle())
-            .disabled(saved)
-
-            Button("Not now") { dismiss() }
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.secondary)
+            .padding(24)
         }
-        .padding(24)
         .royalScreen()
     }
 }

@@ -303,25 +303,7 @@ private struct MapPin: View {
     let restroom: Restroom
 
     var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle()
-                    .fill(restroom.featured ? TKColor.goldGradient : TKColor.royalGradient)
-                    .frame(width: 48, height: 48)
-                    .overlay(Circle().stroke(.white, lineWidth: 3))
-                    .shadow(color: TKColor.navy.opacity(0.25), radius: 8, y: 5)
-                Image(systemName: restroom.access == .code ? "lock.fill" : "crown.fill")
-                    .font(.system(size: 20, weight: .black))
-                    .foregroundStyle(restroom.featured ? TKColor.navy : .white)
-            }
-            Text(restroom.score.formatted(.number.precision(.fractionLength(1))))
-                .font(.caption2.weight(.black))
-                .foregroundStyle(TKColor.navy)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(.white, in: Capsule())
-                .shadow(color: .black.opacity(0.08), radius: 3, y: 2)
-        }
+        BrandMarker(restroom: restroom)
     }
 }
 

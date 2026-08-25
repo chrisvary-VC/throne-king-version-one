@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Try the first public Throne King prototype in your browser.">
+  <title>Throne King — Version One</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: white; background: radial-gradient(circle at 50% 10%, #164fb5 0, #12369b 24%, #10186d 68%, #090b3c 100%); }
+    main { width: min(1100px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 72px; text-align: center; }
+    .mark { display: inline-grid; place-items: center; width: 82px; height: 82px; margin-bottom: 18px; border: 1px solid rgba(255,255,255,.3); border-radius: 24px; background: linear-gradient(145deg, #0b5cc4, #15105f); box-shadow: 0 20px 70px rgba(0,0,0,.34), inset 0 0 30px rgba(37,150,255,.35); font-size: 42px; }
+    h1 { margin: 0; font-size: clamp(42px, 8vw, 78px); line-height: .96; letter-spacing: -.055em; }
+    h1 span { color: #f0b839; }
+    .lede { max-width: 680px; margin: 22px auto 34px; color: #d4dcff; font-size: clamp(18px, 3vw, 24px); line-height: 1.45; }
+    .demo { width: min(100%, 930px); min-height: 620px; margin: 0 auto; padding: 18px; border: 1px solid rgba(255,255,255,.18); border-radius: 36px; background: rgba(255,255,255,.08); box-shadow: 0 30px 100px rgba(0,0,0,.36); backdrop-filter: blur(18px); }
+    #simulator { width: 100%; min-height: 584px; display: grid; place-items: center; overflow: hidden; border-radius: 24px; background: rgba(3,7,42,.62); }
+    #simulator iframe { width: 100%; height: 720px; border: 0; }
+    .placeholder { max-width: 540px; padding: 42px 24px; }
+    .placeholder h2 { margin: 0 0 12px; font-size: 32px; }
+    .placeholder p { margin: 0; color: #c8d2ff; font-size: 18px; line-height: 1.55; }
+    .badge { display: inline-block; margin-top: 28px; padding: 10px 16px; border-radius: 999px; color: #151030; background: #f0b839; font-weight: 800; }
+    footer { margin-top: 28px; color: #aeb9ed; font-size: 14px; }
+    footer a { color: white; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">♛</div>
+    <h1>Throne <span>King</span></h1>
+    <p class="lede">Find a better throne nearby. Explore Version One of the Throne King experience—no iPhone required.</p>
+    <section class="demo" aria-label="Interactive Throne King demo">
+      <div id="simulator">
+        <div class="placeholder">
+          <h2>Interactive demo coming online</h2>
+          <p>The public site is ready. Connect the Appetize simulator build to let visitors use the native iOS prototype directly in this page.</p>
+          <span class="badge">Version One</span>
+        </div>
+      </div>
+    </section>
+    <footer>Native iOS prototype hosted from <a href="https://github.com/chrisvary-VC/throne-king-version-one">GitHub</a>.</footer>
+  </main>
+  <script>
+    const key = new URLSearchParams(location.search).get("appetize");
+    if (key && /^[A-Za-z0-9_-]+$/.test(key)) {
+      const frame = document.createElement("iframe");
+      frame.title = "Throne King interactive iOS demo";
+      frame.allow = "clipboard-read; clipboard-write";
+      frame.src = `https://appetize.io/embed/${key}?device=iphone16pro&osVersion=latest&scale=75&autoplay=true`;
+      document.querySelector("#simulator").replaceChildren(frame);
+    }
+  </script>
+</body>
+</html>

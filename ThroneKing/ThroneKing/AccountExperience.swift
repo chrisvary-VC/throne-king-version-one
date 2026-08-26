@@ -23,6 +23,8 @@ struct VisitRecord: Identifiable, Codable {
     let latitude: Double?
     let longitude: Double?
     let rating: VisitRating?
+    let poopQuality: Int?
+    let comments: String?
 
     init(
         placeName: String,
@@ -31,7 +33,9 @@ struct VisitRecord: Identifiable, Codable {
         date: Date = .now,
         latitude: Double? = nil,
         longitude: Double? = nil,
-        rating: VisitRating? = nil
+        rating: VisitRating? = nil,
+        poopQuality: Int? = nil,
+        comments: String? = nil
     ) {
         id = UUID()
         self.placeName = placeName
@@ -41,6 +45,8 @@ struct VisitRecord: Identifiable, Codable {
         self.latitude = latitude
         self.longitude = longitude
         self.rating = rating
+        self.poopQuality = poopQuality
+        self.comments = comments
     }
 
     var coordinate: CLLocationCoordinate2D? {
@@ -205,9 +211,9 @@ final class SessionStore: ObservableObject {
                 expiresAt: .now.addingTimeInterval(2 * 3_600),
                 productChoices: ["Beaver Nuggets", "Beef Jerky", "Buc-ee's Fudge"],
                 upcCodes: [
-                    "Beaver Nuggets": "TK-BUC-0010",
-                    "Beef Jerky": "TK-BUC-0027",
-                    "Buc-ee's Fudge": "TK-BUC-0042"
+                    "Beaver Nuggets": uniqueOfferCode(prefix: "BUC-0010"),
+                    "Beef Jerky": uniqueOfferCode(prefix: "BUC-0027"),
+                    "Buc-ee's Fudge": uniqueOfferCode(prefix: "BUC-0042")
                 ],
                 redemptionInstructions: "Present this ThroneKing code to a participating Buc-ee's cashier. Prototype code only."
             )
@@ -219,7 +225,7 @@ final class SessionStore: ObservableObject {
                 symbol: "cup.and.saucer.fill",
                 expiresAt: .now.addingTimeInterval(90 * 60),
                 productChoices: ["Any handcrafted beverage"],
-                upcCodes: ["Any handcrafted beverage": "TK-SBUX-0101"],
+                upcCodes: ["Any handcrafted beverage": uniqueOfferCode(prefix: "SBUX-0101")],
                 redemptionInstructions: "Present this ThroneKing code to a participating Starbucks cashier. Prototype code only."
             )
         case .shell, .exxon, .chevron, .valero, .quikTrip, .loves, .pilot, .circleK, .raceTrac, .murphyUSA, .sevenEleven, .texaco, .phillips66, .conoco, .marathon:
@@ -232,8 +238,8 @@ final class SessionStore: ObservableObject {
                 expiresAt: .now.addingTimeInterval(2 * 3_600),
                 productChoices: ["Fountain drink", "Packaged snack"],
                 upcCodes: [
-                    "Fountain drink": "TK-\(brand.uppercased().filter { $0.isLetter })-DRINK",
-                    "Packaged snack": "TK-\(brand.uppercased().filter { $0.isLetter })-SNACK"
+                    "Fountain drink": uniqueOfferCode(prefix: "\(brand.uppercased().filter { $0.isLetter })-DRINK"),
+                    "Packaged snack": uniqueOfferCode(prefix: "\(brand.uppercased().filter { $0.isLetter })-SNACK")
                 ],
                 redemptionInstructions: "Present this ThroneKing code at a participating (brand) checkout. Prototype code only."
             )
@@ -247,7 +253,9 @@ final class SessionStore: ObservableObject {
         placeName: String,
         address: String,
         kind: String,
-        rating: VisitRating? = nil
+        rating: VisitRating? = nil,
+        poopQuality: Int? = nil,
+        comments: String? = nil
     ) {
         visits.insert(
             VisitRecord(
@@ -256,7 +264,9 @@ final class SessionStore: ObservableObject {
                 kind: kind,
                 latitude: location.coordinate.latitude,
                 longitude: location.coordinate.longitude,
-                rating: rating
+                rating: rating,
+                poopQuality: poopQuality,
+                comments: comments
             ),
             at: 0
         )
@@ -267,6 +277,11 @@ final class SessionStore: ObservableObject {
         guard !offers.contains(where: { $0.id == offer.id }) else { return }
         offers.insert(offer, at: 0)
         persist()
+    }
+
+    private func uniqueOfferCode(prefix: String) -> String {
+        let userStem = String(username.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(6))
+        return "TK-\(prefix)-\(userStem)-\(UUID().uuidString.prefix(6))"
     }
 
     var badges: [RoyalBadge] {
@@ -472,9 +487,9 @@ struct CheckInView: View {
     @State private var selection = "Poop"
     @State private var recorded = false
     @State private var cleanliness = 3
-    @State private var privacy = 3
-    @State private var supplies = 3
+    @State private var supply = 3
     @State private var experience = 3
+    @State private var quality = 3
 
     private var isNearby: Bool {
         #if DEBUG
@@ -499,8 +514,7 @@ struct CheckInView: View {
             Picker("Visit", selection: $selection) {
                 Text("Pee").tag("Pee")
                 Text("Poop").tag("Poop")
-                Text("Both").tag("Both")
-                Text("Inspect").tag("Inspect")
+                Text("Hovered").tag("Hovered")
             }
             .pickerStyle(.segmented)
 
@@ -510,9 +524,9 @@ struct CheckInView: View {
                         .font(.headline.weight(.black))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     RatingInput(title: "Cleanliness", value: $cleanliness)
-                    RatingInput(title: "Privacy", value: $privacy)
-                    RatingInput(title: "Supplies", value: $supplies)
-                    RatingInput(title: "Overall experience", value: $experience)
+                    RatingInput(title: "Supply", value: $supply)
+                    RatingInput(title: "Experience", value: $experience)
+                    RatingInput(title: "Quality", value: $quality)
                 }
             }
 
@@ -522,8 +536,8 @@ struct CheckInView: View {
                     kind: selection,
                     rating: VisitRating(
                         cleanliness: cleanliness,
-                        privacy: privacy,
-                        supplies: supplies,
+                        privacy: quality,
+                        supplies: supply,
                         experience: experience
                     )
                 )
@@ -596,7 +610,7 @@ struct EarnedOfferView: View {
 
                 if let code = offer.upc(for: chosenProduct) {
                     VStack(spacing: 5) {
-                        Text("REDEEM CODE")
+                        Text("UNIQUE REDEEM CODE")
                             .font(.caption2.weight(.black))
                             .foregroundStyle(.secondary)
                         Text(code)
@@ -606,10 +620,16 @@ struct EarnedOfferView: View {
                             .padding(.vertical, 10)
                             .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(TKColor.gold, lineWidth: 2))
+                        QRCodeView(value: code)
+                            .frame(width: 116, height: 116)
                         Text(offer.redemptionInstructions)
                             .font(.caption)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
+                        Text("Prototype safeguard: server-side single-use validation will be required before partner launch.")
+                            .font(.caption2)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(TKColor.warning)
                     }
                 }
 

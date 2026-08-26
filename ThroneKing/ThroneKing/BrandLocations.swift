@@ -289,22 +289,22 @@ struct BrandMarker: View {
             ZStack {
                 Circle()
                     .fill(brand == .unknown ? (restroom.featured ? TKColor.goldGradient : TKColor.royalGradient) : brand.markerGradient)
-                    .frame(width: 50, height: 50)
-                    .overlay(Circle().stroke(.white, lineWidth: 3))
+                    .frame(width: 42, height: 42)
+                    .overlay(Circle().stroke(.white, lineWidth: 2))
                     .shadow(color: TKColor.navy.opacity(0.25), radius: 8, y: 5)
                 if brand == .starbucks {
                     Image("StarbucksLogo")
                         .resizable()
                         .renderingMode(.template)
                         .scaledToFit()
-                        .padding(12)
+                        .padding(10)
                         .foregroundStyle(.white)
                 } else if brand == .shell {
                     Image("ShellLogo")
                         .resizable()
                         .renderingMode(.template)
                         .scaledToFit()
-                        .padding(12)
+                        .padding(10)
                         .foregroundStyle(.white)
                 } else {
                     Text(brand.shortMark)

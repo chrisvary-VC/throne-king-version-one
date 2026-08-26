@@ -1,6 +1,8 @@
 import SwiftUI
 import MapKit
 import Combine
+import UIKit
+import CoreImage.CIFilterBuiltins
 
 struct ContentView: View {
     @EnvironmentObject private var session: SessionStore
@@ -91,6 +93,8 @@ private struct MapHomeView: View {
         center: CLLocationCoordinate2D(latitude: 32.9662, longitude: -96.8897),
         span: MKCoordinateSpan(latitudeDelta: 0.055, longitudeDelta: 0.055)
     )
+    @State private var minimumRating = 4.0
+    @State private var maximumDistance = 5.0
     @State private var cameraPosition: MapCameraPosition = .region(
         MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 32.9662, longitude: -96.8897),
@@ -102,7 +106,27 @@ private struct MapHomeView: View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition) {
                 UserAnnotation()
-                ForEach(nearbySearch.restrooms) { restroom in
+                ForEach(session.visits.filter { $0.coordinate != nil }) { visit in
+                    if let coordinate = visit.coordinate {
+                        Annotation("Your drop", coordinate: coordinate) {
+                            VStack(spacing: 2) {
+                                Image(systemName: "crown.fill")
+                                    .font(.caption.weight(.black))
+                                    .foregroundStyle(TKColor.navy)
+                                    .frame(width: 30, height: 30)
+                                    .background(TKColor.goldGradient, in: Circle())
+                                    .overlay(Circle().stroke(.white, lineWidth: 2))
+                                Text("DROP")
+                                    .font(.system(size: 8, weight: .black, design: .rounded))
+                                    .foregroundStyle(TKColor.deepBlue)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(.white, in: Capsule())
+                            }
+                        }
+                    }
+                }
+                ForEach(filteredRestrooms) { restroom in
                     Annotation(restroom.name, coordinate: restroom.coordinate) {
                         Button {
                             selectedRestroom = restroom
@@ -169,7 +193,10 @@ private struct MapHomeView: View {
                     }
                     .buttonStyle(.plain)
                     .popover(isPresented: $showingFilters) {
-                        FilterPreview()
+                        FilterPreview(
+                            minimumRating: $minimumRating,
+                            maximumDistance: $maximumDistance
+                        )
                         .presentationCompactAdaptation(.popover)
                     }
                 }
@@ -225,7 +252,7 @@ private struct MapHomeView: View {
                         .buttonStyle(RoyalButtonStyle())
 
                         Button {
-                            selectedRestroom = nearbySearch.restrooms.min {
+                            selectedRestroom = filteredRestrooms.min {
                                 ($0.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude) <
                                 ($1.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude)
                             }
@@ -245,7 +272,7 @@ private struct MapHomeView: View {
             NearbyListView(
                 selectedRestroom: $selectedRestroom,
                 userLocation: locationManager.location,
-                restrooms: nearbySearch.restrooms
+                restrooms: filteredRestrooms
             )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -270,6 +297,14 @@ private struct MapHomeView: View {
         )
         withAnimation(.easeInOut(duration: 0.45)) {
             cameraPosition = .region(currentRegion)
+        }
+    }
+
+    private var filteredRestrooms: [Restroom] {
+        nearbySearch.restrooms.filter { restroom in
+            guard restroom.score >= minimumRating else { return false }
+            guard let distance = restroom.distanceInMiles(from: locationManager.location) else { return true }
+            return distance <= maximumDistance
         }
     }
 
@@ -344,19 +379,25 @@ private struct LocationStatusBanner: View {
 }
 
 private struct FilterPreview: View {
-    @State private var openNow = true
-    @State private var publicOnly = false
-    @State private var accessible = false
-    @State private var highlyRated = true
+    @Binding var minimumRating: Double
+    @Binding var maximumDistance: Double
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Royal filters")
                 .font(.headline)
-            Toggle("Open now", isOn: $openNow)
-            Toggle("No purchase", isOn: $publicOnly)
-            Toggle("Accessible", isOn: $accessible)
-            Toggle("4.5+ crowns", isOn: $highlyRated)
+            Picker("Minimum rating", selection: $minimumRating) {
+                Text("Any rating").tag(0.0)
+                Text("4.0+ crowns").tag(4.0)
+                Text("4.5+ crowns").tag(4.5)
+            }
+            Picker("Distance", selection: $maximumDistance) {
+                Text("Within 5 miles").tag(5.0)
+                Text("Within 20 miles").tag(20.0)
+            }
+            Text("Showing \(minimumRating == 0 ? "all" : minimumRating.formatted(.number.precision(.fractionLength(1))) + "+") thrones within \(Int(maximumDistance)) miles.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .tint(TKColor.royalBlue)
         .padding(20)
@@ -532,82 +573,19 @@ private struct FastLogView: View {
     @State private var resolvedName = "My current location"
     @State private var resolvedAddress = "Waiting for your location…"
     @State private var cleanliness = 3
-    @State private var privacy = 3
     @State private var supplies = 3
     @State private var experience = 3
-    private let options = [
-        ("Pee", "drop.fill"),
-        ("Poop", "cloud.fill"),
-        ("Both", "sparkles"),
-        ("Inspect", "eye.fill")
-    ]
+    @State private var quality = 3
+    @State private var comments = ""
+    @State private var recordedAt = Date.now
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-            CrownMark(size: 62)
-            VStack(spacing: 4) {
-                Text(saved ? "Your reign continues." : "Document that sh*t.")
-                    .font(.title2.weight(.black))
-                Text(saved ? "+10 royal points earned" : "What kind of royal audience was it?")
-                    .foregroundStyle(.secondary)
+            if saved {
+                dropConfirmation
+            } else {
+                dropForm
             }
-
-            HStack(spacing: 9) {
-                ForEach(options, id: \.0) { option in
-                    Button {
-                        selection = option.0
-                    } label: {
-                        VStack(spacing: 8) {
-                            Image(systemName: option.1)
-                                .font(.title2)
-                            Text(option.0)
-                                .font(.caption.weight(.bold))
-                        }
-                        .foregroundStyle(selection == option.0 ? .white : TKColor.navy)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 82)
-                        .background(
-                            selection == option.0 ? TKColor.deepBlue : Color.white,
-                            in: RoundedRectangle(cornerRadius: 18)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(TKColor.deepBlue.opacity(0.12))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            RoyalCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(resolvedName, systemImage: "location.fill")
-                        .font(.headline)
-                    Text(resolvedAddress)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    RatingInput(title: "Cleanliness", value: $cleanliness)
-                    RatingInput(title: "Privacy", value: $privacy)
-                    RatingInput(title: "Supplies", value: $supplies)
-                    RatingInput(title: "Overall experience", value: $experience)
-                }
-            }
-
-            Button {
-                saveCurrentVisit()
-            } label: {
-                Label(saved ? "Recorded" : "Record visit", systemImage: saved ? "checkmark" : "crown.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(RoyalButtonStyle())
-            .disabled(saved || isResolving || locationManager.location == nil)
-
-            Text("No judgment. Just stats.")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-            }
-            .padding(22)
         }
         .royalScreen()
         .task {
@@ -618,6 +596,154 @@ private struct FastLogView: View {
         .onReceive(locationManager.$location.compactMap { $0 }.prefix(1)) { _ in
             Task { await resolveCurrentLocation() }
         }
+    }
+
+    private var dropForm: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Button("✕ Cancel") { dismiss() }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(TKColor.deepBlue)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Document that sh*t")
+                    .font(.title.weight(.black))
+                Text("Your legacy, one drop at a time.")
+                    .foregroundStyle(.secondary)
+            }
+
+            RoyalCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Location pinned", systemImage: "mappin")
+                        .font(.headline.weight(.black))
+                        .foregroundStyle(TKColor.deepBlue)
+                    Text(resolvedName)
+                        .font(.subheadline.weight(.bold))
+                    Text(resolvedAddress)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider()
+                    Label(recordedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Picker("Visit type", selection: $selection) {
+                Text("Pee").tag("Pee")
+                Text("Poop").tag("Poop")
+                Text("Hovered").tag("Hovered")
+            }
+            .pickerStyle(.segmented)
+
+            ratingSection("BATHROOM QUALITY", value: $cleanliness, symbol: "star.fill")
+            ratingSection("SUPPLY", value: $supplies, symbol: "shippingbox.fill")
+            ratingSection("EXPERIENCE", value: $experience, symbol: "crown.fill")
+            ratingSection("QUALITY", value: $quality, symbol: "sparkles")
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text("COMMENTS")
+                    .font(.caption.weight(.black))
+                    .tracking(1)
+                    .foregroundStyle(TKColor.deepBlue)
+                TextField("Tell the tale. Ambiance? Toilet paper? Regrets?", text: $comments, axis: .vertical)
+                    .lineLimit(4...7)
+                    .padding(14)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(TKColor.gold.opacity(0.45)))
+            }
+
+            Label {
+                Text("Privacy by design. Words and map location only—ThroneKing never requests camera or photo access for a drop.")
+            } icon: {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundStyle(TKColor.gold)
+            }
+            .font(.caption)
+            .padding(14)
+            .background(TKColor.gold.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+
+            Button { saveCurrentVisit() } label: {
+                Label("Drop It", systemImage: "crown.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(RoyalButtonStyle())
+            .disabled(isResolving || locationManager.location == nil)
+        }
+        .padding(22)
+    }
+
+    private var dropConfirmation: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                OfficialBrandMark(size: 62)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Drop documented! 💩")
+                        .font(.title2.weight(.black))
+                    Text("Your latest contribution is now on the map.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            RoyalCard {
+                Text(shareMessage)
+                    .font(.subheadline.weight(.semibold))
+                    .textSelection(.enabled)
+            }
+
+            HStack(spacing: 12) {
+                ShareLink(item: shareMessage) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RoyalButtonStyle())
+
+                Button {
+                    UIPasteboard.general.string = shareMessage
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RoyalButtonStyle())
+            }
+
+            SponsoredRewardCard(location: locationManager.location)
+
+            Button("Done") { dismiss() }
+                .font(.headline.weight(.bold))
+                .foregroundStyle(TKColor.deepBlue)
+                .frame(maxWidth: .infinity)
+
+            Label("Sharing includes only the text and map location shown above.", systemImage: "lock.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(22)
+    }
+
+    private func ratingSection(_ title: String, value: Binding<Int>, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.caption.weight(.black))
+                .tracking(1)
+                .foregroundStyle(TKColor.deepBlue)
+            HStack(spacing: 15) {
+                ForEach(1...5, id: \.self) { score in
+                    Button { value.wrappedValue = score } label: {
+                        Image(systemName: symbol)
+                            .font(.title2)
+                            .foregroundStyle(score <= value.wrappedValue ? TKColor.gold : Color.gray.opacity(0.20))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var shareMessage: String {
+        guard let coordinate = locationManager.location?.coordinate else { return "I documented a ThroneKing drop. 👑" }
+        let lat = String(format: "%.5f", coordinate.latitude)
+        let lon = String(format: "%.5f", coordinate.longitude)
+        return "Just documented a \(selection.lowercased()) at \(resolvedName). Cleanliness: \(cleanliness)/5 • Supply: \(supplies)/5 • Experience: \(experience)/5 • Quality: \(quality)/5 📍 https://maps.apple.com/?ll=\(lat),\(lon) — via ThroneKing"
     }
 
     private func resolveCurrentLocation() async {
@@ -643,13 +769,120 @@ private struct FastLogView: View {
             kind: selection,
             rating: VisitRating(
                 cleanliness: cleanliness,
-                privacy: privacy,
+                privacy: quality,
                 supplies: supplies,
                 experience: experience
-            )
+            ),
+            poopQuality: quality,
+            comments: comments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : comments.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         withAnimation(.spring(response: 0.35)) { saved = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { dismiss() }
+    }
+}
+
+private struct SponsoredRewardCard: View {
+    let location: CLLocation?
+    @State private var destination: MKMapItem?
+    @State private var merchant = "Nearby partner"
+    @State private var rewardCode = "TK-\(UUID().uuidString.prefix(8))"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(merchant)
+                        .font(.title3.weight(.black))
+                    Text(destination == nil ? "Searching for a nearby reward…" : "A nearby throne-triggered offer")
+                        .font(.caption)
+                }
+                Spacer()
+                Text("SPONSORED")
+                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(.white.opacity(0.22), in: Capsule())
+            }
+            .foregroundStyle(.white)
+            .padding(16)
+            .background(TKColor.deepBlue)
+
+            VStack(alignment: .leading, spacing: 13) {
+                Text("$2 off an eligible drink")
+                    .font(.title3.weight(.black))
+                Text("Prototype reward. Final products and redemption rules require partner approval.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 14) {
+                    QRCodeView(value: rewardCode)
+                        .frame(width: 92, height: 92)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("UNIQUE OFFER CODE")
+                            .font(.caption2.weight(.black))
+                            .foregroundStyle(TKColor.deepBlue)
+                        Text(rewardCode)
+                            .font(.system(.headline, design: .monospaced).weight(.black))
+                        Text("Single-use enforcement will be activated through the partner backend.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Button {
+                    destination?.openInMaps(launchOptions: [
+                        MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                    ])
+                } label: {
+                    Label("Claim & get directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(RoyalButtonStyle())
+                .disabled(destination == nil)
+            }
+            .padding(16)
+            .background(.white)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(TKColor.gold.opacity(0.45)))
+        .task { await findNearbyPartner() }
+    }
+
+    private func findNearbyPartner() async {
+        guard let location else { return }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = "Starbucks"
+        request.resultTypes = .pointOfInterest
+        request.region = MKCoordinateRegion(
+            center: location.coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.18, longitudeDelta: 0.18)
+        )
+        guard let item = try? await MKLocalSearch(request: request).start().mapItems.first else { return }
+        destination = item
+        merchant = item.name ?? "Starbucks"
+    }
+}
+
+struct QRCodeView: View {
+    let value: String
+
+    var body: some View {
+        if let image = makeImage() {
+            Image(uiImage: image)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .accessibilityLabel("Offer QR code \(value)")
+        }
+    }
+
+    private func makeImage() -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(value.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(output.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), from: output.extent.applying(CGAffineTransform(scaleX: 8, y: 8))) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 }
 

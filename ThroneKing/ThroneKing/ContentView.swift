@@ -588,6 +588,7 @@ private struct FastLogView: View {
     @State private var comments = ""
     @State private var recordedAt = Date.now
     @State private var pinnedLocation: CLLocation?
+    @State private var customDropName = ""
 
     var body: some View {
         ScrollView {
@@ -652,6 +653,21 @@ private struct FastLogView: View {
                         .font(.caption.weight(.bold))
                     }
                 }
+            }
+
+            VStack(alignment: .leading, spacing: 9) {
+                Text("NAME THIS DROP")
+                    .font(.caption.weight(.black))
+                    .tracking(1)
+                    .foregroundStyle(TKColor.deepBlue)
+                TextField("Optional, e.g. United Lane Office", text: $customDropName)
+                    .textInputAutocapitalization(.words)
+                    .padding(14)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(TKColor.gold.opacity(0.45)))
+                Text("The GPS address stays attached even when you give the drop a custom name.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Picker("Visit type", selection: $selection) {
@@ -769,7 +785,7 @@ private struct FastLogView: View {
         guard let coordinate = pinnedLocation?.coordinate else { return "I documented a ThroneKing drop. 👑" }
         let lat = String(format: "%.5f", coordinate.latitude)
         let lon = String(format: "%.5f", coordinate.longitude)
-        return "Just documented a \(selection.lowercased()) at \(resolvedName). Cleanliness: \(cleanliness)/5 • Supply: \(supplies)/5 • Experience: \(experience)/5 • Quality: \(quality)/5 📍 https://maps.apple.com/?ll=\(lat),\(lon) — via ThroneKing"
+        return "Just documented a \(selection.lowercased()) at \(savedPlaceName). Cleanliness: \(cleanliness)/5 • Supply: \(supplies)/5 • Experience: \(experience)/5 • Quality: \(quality)/5 📍 https://maps.apple.com/?ll=\(lat),\(lon) — via ThroneKing"
     }
 
     private func pin(_ location: CLLocation) {
@@ -796,7 +812,7 @@ private struct FastLogView: View {
         guard let location = pinnedLocation else { return }
         session.recordCurrentLocation(
             location: location,
-            placeName: resolvedName,
+            placeName: savedPlaceName,
             address: resolvedAddress,
             kind: selection,
             rating: VisitRating(
@@ -809,6 +825,11 @@ private struct FastLogView: View {
             comments: comments.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : comments.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         withAnimation(.spring(response: 0.35)) { saved = true }
+    }
+
+    private var savedPlaceName: String {
+        let cleaned = customDropName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? resolvedName : String(cleaned.prefix(60))
     }
 }
 

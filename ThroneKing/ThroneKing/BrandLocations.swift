@@ -5,7 +5,9 @@ import CoreLocation
 import Combine
 
 enum LocationBrand: String, CaseIterable, Codable {
-    case bucees, starbucks, shell, exxon, chevron, valero, quikTrip, loves, pilot, circleK, raceTrac, murphyUSA, sevenEleven, texaco, phillips66, conoco, marathon, unknown
+    case bucees, starbucks, shell, exxon, chevron, valero, quikTrip, loves, pilot, circleK, raceTrac, murphyUSA, sevenEleven, texaco, phillips66, conoco, marathon
+    case bp, sunoco, speedway, caseys, wawa, sheetz, kwikTrip, sinclair, citgo, arco, maverik, kumAndGo
+    case unknown
 
     var displayName: String {
         switch self {
@@ -26,6 +28,18 @@ enum LocationBrand: String, CaseIterable, Codable {
         case .phillips66: return "Phillips 66"
         case .conoco: return "Conoco"
         case .marathon: return "Marathon"
+        case .bp: return "BP"
+        case .sunoco: return "Sunoco"
+        case .speedway: return "Speedway"
+        case .caseys: return "Casey's"
+        case .wawa: return "Wawa"
+        case .sheetz: return "Sheetz"
+        case .kwikTrip: return "Kwik Trip"
+        case .sinclair: return "Sinclair"
+        case .citgo: return "CITGO"
+        case .arco: return "ARCO"
+        case .maverik: return "Maverik"
+        case .kumAndGo: return "Kum & Go"
         case .unknown: return "Local partner"
         }
     }
@@ -49,6 +63,18 @@ enum LocationBrand: String, CaseIterable, Codable {
         case .phillips66: return "Phillips 66"
         case .conoco: return "Conoco gas station"
         case .marathon: return "Marathon gas station"
+        case .bp: return "BP gas station"
+        case .sunoco: return "Sunoco gas station"
+        case .speedway: return "Speedway gas station"
+        case .caseys: return "Casey's General Store"
+        case .wawa: return "Wawa"
+        case .sheetz: return "Sheetz"
+        case .kwikTrip: return "Kwik Trip gas station"
+        case .sinclair: return "Sinclair gas station"
+        case .citgo: return "CITGO gas station"
+        case .arco: return "ARCO gas station"
+        case .maverik: return "Maverik Adventure's First Stop"
+        case .kumAndGo: return "Kum & Go"
         case .unknown: return "gas station"
         }
     }
@@ -72,7 +98,54 @@ enum LocationBrand: String, CaseIterable, Codable {
         case .phillips66: return "66"
         case .conoco: return "CO"
         case .marathon: return "M"
+        case .bp: return "bp"
+        case .sunoco: return "SUN"
+        case .speedway: return "SW"
+        case .caseys: return "C"
+        case .wawa: return "W"
+        case .sheetz: return "SH"
+        case .kwikTrip: return "KT"
+        case .sinclair: return "DINO"
+        case .citgo: return "CIT"
+        case .arco: return "A"
+        case .maverik: return "MV"
+        case .kumAndGo: return "K&G"
         case .unknown: return "?"
+        }
+    }
+
+    var demoProduct: String {
+        switch self {
+        case .bucees: return "Beaver Nuggets"
+        case .starbucks: return "Grande brewed coffee"
+        case .shell: return "Fountain drink"
+        case .exxon: return "Bottled water"
+        case .chevron: return "Coffee"
+        case .valero: return "Fountain drink"
+        case .quikTrip: return "Roller grill item"
+        case .loves: return "Fresh coffee"
+        case .pilot: return "Fountain drink"
+        case .circleK: return "Polar Pop"
+        case .raceTrac: return "Frozen beverage"
+        case .murphyUSA: return "Bottled soda"
+        case .sevenEleven: return "Big Gulp"
+        case .texaco: return "Packaged snack"
+        case .phillips66: return "Fountain drink"
+        case .conoco: return "Coffee"
+        case .marathon: return "Bottled water"
+        case .bp: return "Coffee"
+        case .sunoco: return "Fountain drink"
+        case .speedway: return "Speedy Freeze"
+        case .caseys: return "Pizza slice"
+        case .wawa: return "Fresh coffee"
+        case .sheetz: return "Fountain drink"
+        case .kwikTrip: return "Glazer donut"
+        case .sinclair: return "Bottled water"
+        case .citgo: return "Packaged snack"
+        case .arco: return "Fountain drink"
+        case .maverik: return "BonFire burrito"
+        case .kumAndGo: return "Fountain drink"
+        case .unknown: return "Fountain drink"
         }
     }
 
@@ -95,6 +168,18 @@ enum LocationBrand: String, CaseIterable, Codable {
         if normalized.contains("phillips66") { return .phillips66 }
         if normalized.contains("conoco") { return .conoco }
         if normalized.contains("marathon") { return .marathon }
+        if normalized == "bp" || normalized.contains("bpgas") { return .bp }
+        if normalized.contains("sunoco") { return .sunoco }
+        if normalized.contains("speedway") { return .speedway }
+        if normalized.contains("caseys") { return .caseys }
+        if normalized.contains("wawa") { return .wawa }
+        if normalized.contains("sheetz") { return .sheetz }
+        if normalized.contains("kwiktrip") || normalized.contains("kwikstar") { return .kwikTrip }
+        if normalized.contains("sinclair") { return .sinclair }
+        if normalized.contains("citgo") { return .citgo }
+        if normalized.contains("arco") { return .arco }
+        if normalized.contains("maverik") { return .maverik }
+        if normalized.contains("kumgo") || normalized.contains("kumandgo") { return .kumAndGo }
         return .unknown
     }
 }
@@ -130,7 +215,8 @@ final class NearbyBrandSearch: ObservableObject {
     private let searchableBrands: [LocationBrand] = [
         .starbucks, .shell, .exxon, .chevron, .valero, .quikTrip, .loves,
         .pilot, .circleK, .raceTrac, .murphyUSA, .sevenEleven, .texaco,
-        .phillips66, .conoco, .marathon
+        .phillips66, .conoco, .marathon, .bp, .sunoco, .speedway, .caseys,
+        .wawa, .sheetz, .kwikTrip, .sinclair, .citgo, .arco, .maverik, .kumAndGo
     ]
 
     func search(near location: CLLocation?) async {
@@ -373,6 +459,18 @@ private extension LocationBrand {
         case .phillips66: return LinearGradient(colors: [Color.red, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .conoco: return LinearGradient(colors: [Color.red, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .marathon: return LinearGradient(colors: [Color.red, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .bp: return LinearGradient(colors: [Color.green, Color.yellow], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .sunoco: return LinearGradient(colors: [Color.yellow, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .speedway: return LinearGradient(colors: [Color.red, Color.black], startPoint: .top, endPoint: .bottom)
+        case .caseys: return LinearGradient(colors: [Color.red, Color.orange], startPoint: .top, endPoint: .bottom)
+        case .wawa: return LinearGradient(colors: [Color.red, Color.yellow], startPoint: .top, endPoint: .bottom)
+        case .sheetz: return LinearGradient(colors: [Color.red, Color.black], startPoint: .top, endPoint: .bottom)
+        case .kwikTrip: return LinearGradient(colors: [Color.red, Color.white], startPoint: .top, endPoint: .bottom)
+        case .sinclair: return LinearGradient(colors: [Color.green, Color(red: 0.0, green: 0.25, blue: 0.1)], startPoint: .top, endPoint: .bottom)
+        case .citgo: return LinearGradient(colors: [Color.red, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .arco: return LinearGradient(colors: [Color.blue, Color.red], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .maverik: return LinearGradient(colors: [Color.orange, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .kumAndGo: return LinearGradient(colors: [Color.red, Color.white], startPoint: .top, endPoint: .bottom)
         case .unknown: return TKColor.royalGradient
         }
     }

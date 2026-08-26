@@ -205,16 +205,12 @@ final class SessionStore: ObservableObject {
         case .bucees:
             return EarnedOffer(
                 merchant: restroom.name,
-                title: "Choose a Buc-ee's reward",
-                detail: "Pick one eligible product and show its UPC-style code at the counter.",
+                title: "Beaver Nuggets reward",
+                detail: "One demo product per partner location.",
                 symbol: "takeoutbag.and.cup.and.straw.fill",
                 expiresAt: .now.addingTimeInterval(2 * 3_600),
-                productChoices: ["Beaver Nuggets", "Beef Jerky", "Buc-ee's Fudge"],
-                upcCodes: [
-                    "Beaver Nuggets": uniqueOfferCode(prefix: "BUC-0010"),
-                    "Beef Jerky": uniqueOfferCode(prefix: "BUC-0027"),
-                    "Buc-ee's Fudge": uniqueOfferCode(prefix: "BUC-0042")
-                ],
+                productChoices: ["Beaver Nuggets"],
+                upcCodes: ["Beaver Nuggets": uniqueOfferCode(prefix: "BUC-0010")],
                 redemptionInstructions: "Present this ThroneKing code to a participating Buc-ee's cashier. Prototype code only."
             )
         case .starbucks:
@@ -228,19 +224,18 @@ final class SessionStore: ObservableObject {
                 upcCodes: ["Any handcrafted beverage": uniqueOfferCode(prefix: "SBUX-0101")],
                 redemptionInstructions: "Present this ThroneKing code to a participating Starbucks cashier. Prototype code only."
             )
-        case .shell, .exxon, .chevron, .valero, .quikTrip, .loves, .pilot, .circleK, .raceTrac, .murphyUSA, .sevenEleven, .texaco, .phillips66, .conoco, .marathon:
-            let brand = restroom.locationBrand.displayName
+        case .shell, .exxon, .chevron, .valero, .quikTrip, .loves, .pilot, .circleK, .raceTrac, .murphyUSA, .sevenEleven, .texaco, .phillips66, .conoco, .marathon, .bp, .sunoco, .speedway, .caseys, .wawa, .sheetz, .kwikTrip, .sinclair, .citgo, .arco, .maverik, .kumAndGo:
+            let locationBrand = restroom.locationBrand
+            let brand = locationBrand.displayName
+            let product = locationBrand.demoProduct
             return EarnedOffer(
                 merchant: restroom.name,
                 title: "(brand) road-trip reward",
-                detail: "Save on a fountain drink or packaged snack after checking in.",
+                detail: "Demo reward: \(product).",
                 symbol: "takeoutbag.and.cup.and.straw.fill",
                 expiresAt: .now.addingTimeInterval(2 * 3_600),
-                productChoices: ["Fountain drink", "Packaged snack"],
-                upcCodes: [
-                    "Fountain drink": uniqueOfferCode(prefix: "\(brand.uppercased().filter { $0.isLetter })-DRINK"),
-                    "Packaged snack": uniqueOfferCode(prefix: "\(brand.uppercased().filter { $0.isLetter })-SNACK")
-                ],
+                productChoices: [product],
+                upcCodes: [product: uniqueOfferCode(prefix: "\(brand.uppercased().filter { $0.isLetter })-DEMO")],
                 redemptionInstructions: "Present this ThroneKing code at a participating (brand) checkout. Prototype code only."
             )
         case .unknown:

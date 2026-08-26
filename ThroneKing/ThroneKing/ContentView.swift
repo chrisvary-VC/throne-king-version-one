@@ -294,7 +294,7 @@ private struct BrandHeader: View {
                 Text("THRONEKING")
                     .font(.system(size: 20, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
-                Text("A throne is nearby.")
+                Text("Royal relief, mapped.")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.72))
             }
@@ -853,14 +853,7 @@ private struct ProfileView: View {
                 VStack(spacing: 18) {
                     VStack(spacing: 9) {
                         ZStack(alignment: .bottomTrailing) {
-                            Circle()
-                                .fill(TKColor.royalGradient)
-                                .frame(width: 92, height: 92)
-                                .overlay {
-                                    Text(initials)
-                                        .font(.title.weight(.black))
-                                        .foregroundStyle(.white)
-                                }
+                            OfficialBrandMark(size: 96)
                             CrownMark(size: 34)
                         }
                         Text(session.username)
@@ -972,11 +965,6 @@ private struct ProfileView: View {
             .navigationTitle("Your Reign")
             .royalScreen()
         }
-    }
-
-    private var initials: String {
-        let parts = session.username.prefix(2)
-        return String(parts).uppercased()
     }
 
     private var visitsWithCoordinates: [VisitRecord] {

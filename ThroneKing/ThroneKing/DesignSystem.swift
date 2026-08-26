@@ -1,23 +1,25 @@
 import SwiftUI
 
 enum TKColor {
-    static let deepBlue = Color(red: 0.02, green: 0.20, blue: 0.57)
-    static let royalBlue = Color(red: 0.07, green: 0.38, blue: 0.79)
-    static let navy = Color(red: 0.04, green: 0.06, blue: 0.23)
-    static let gold = Color(red: 0.84, green: 0.65, blue: 0.18)
-    static let paleGold = Color(red: 1.00, green: 0.89, blue: 0.54)
-    static let warmWhite = Color(red: 0.97, green: 0.97, blue: 0.95)
-    static let success = Color(red: 0.27, green: 0.75, blue: 0.54)
-    static let warning = Color(red: 1.00, green: 0.72, blue: 0.30)
+    // Official character palette: polished gold, warm espresso, ruby jewels and cream.
+    static let deepBlue = Color(red: 0.20, green: 0.055, blue: 0.018)
+    static let royalBlue = Color(red: 0.48, green: 0.13, blue: 0.035)
+    static let navy = Color(red: 0.075, green: 0.025, blue: 0.012)
+    static let gold = Color(red: 0.93, green: 0.56, blue: 0.035)
+    static let paleGold = Color(red: 1.00, green: 0.84, blue: 0.36)
+    static let ruby = Color(red: 0.56, green: 0.035, blue: 0.13)
+    static let warmWhite = Color(red: 1.00, green: 0.965, blue: 0.90)
+    static let success = Color(red: 0.22, green: 0.52, blue: 0.25)
+    static let warning = Color(red: 0.70, green: 0.10, blue: 0.08)
 
     static let royalGradient = LinearGradient(
-        colors: [deepBlue, Color(red: 0.08, green: 0.08, blue: 0.44)],
+        colors: [navy, deepBlue, Color(red: 0.48, green: 0.16, blue: 0.025)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
     static let goldGradient = LinearGradient(
-        colors: [gold, paleGold, Color(red: 0.65, green: 0.42, blue: 0.05)],
+        colors: [Color(red: 0.63, green: 0.28, blue: 0.01), gold, paleGold, Color(red: 0.54, green: 0.19, blue: 0.01)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -34,9 +36,9 @@ struct OfficialBrandMark: View {
             .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                    .stroke(.white.opacity(0.24), lineWidth: 1)
+                    .stroke(TKColor.gold.opacity(0.72), lineWidth: max(1, size * 0.018))
             }
-            .shadow(color: TKColor.navy.opacity(0.24), radius: 8, y: 4)
+            .shadow(color: TKColor.gold.opacity(0.28), radius: 12, y: 5)
             .accessibilityHidden(true)
     }
 }
@@ -96,12 +98,19 @@ struct RoyalCard<Content: View>: View {
     var body: some View {
         content
             .padding(16)
-            .background(.white.opacity(0.97), in: RoundedRectangle(cornerRadius: 22))
+            .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
             .overlay {
                 RoundedRectangle(cornerRadius: 22)
-                    .stroke(TKColor.royalBlue.opacity(0.08), lineWidth: 1)
+                    .stroke(
+                        LinearGradient(
+                            colors: [TKColor.gold.opacity(0.52), TKColor.ruby.opacity(0.18), TKColor.deepBlue.opacity(0.10)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
             }
-            .shadow(color: TKColor.navy.opacity(0.10), radius: 16, y: 7)
+            .shadow(color: TKColor.deepBlue.opacity(0.14), radius: 16, y: 7)
     }
 }
 
@@ -110,6 +119,13 @@ extension View {
         self
             .fontDesign(.rounded)
             .foregroundStyle(TKColor.navy)
-            .background(TKColor.warmWhite.ignoresSafeArea())
+            .background(
+                LinearGradient(
+                    colors: [TKColor.warmWhite, Color.white, TKColor.paleGold.opacity(0.20)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            )
     }
 }

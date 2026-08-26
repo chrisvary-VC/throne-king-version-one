@@ -341,7 +341,7 @@ private struct SplashView: View {
                     .font(.system(size: 34, weight: .black, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(.white)
-                Text("Your royal relief awaits.")
+                Text("Royal relief. Zero shame.")
                     .font(.headline)
                     .foregroundStyle(TKColor.paleGold)
             }
@@ -368,7 +368,7 @@ private struct SignInView: View {
                         Text("Claim your throne.")
                             .font(.largeTitle.weight(.black))
                             .foregroundStyle(.white)
-                        Text("Sign in to keep your visits, badges and royal offers together.")
+                        Text("Sign in to map every throne, rate the experience and build your royal history.")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.white.opacity(0.76))
                     }

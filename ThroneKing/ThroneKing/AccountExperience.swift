@@ -3,19 +3,49 @@ import AuthenticationServices
 import CoreLocation
 import Combine
 
+struct VisitRating: Codable {
+    let cleanliness: Int
+    let privacy: Int
+    let supplies: Int
+    let experience: Int
+
+    var average: Double {
+        Double(cleanliness + privacy + supplies + experience) / 4
+    }
+}
+
 struct VisitRecord: Identifiable, Codable {
     let id: UUID
     let placeName: String
     let address: String
     let kind: String
     let date: Date
+    let latitude: Double?
+    let longitude: Double?
+    let rating: VisitRating?
 
-    init(placeName: String, address: String, kind: String, date: Date = .now) {
+    init(
+        placeName: String,
+        address: String,
+        kind: String,
+        date: Date = .now,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        rating: VisitRating? = nil
+    ) {
         id = UUID()
         self.placeName = placeName
         self.address = address
         self.kind = kind
         self.date = date
+        self.latitude = latitude
+        self.longitude = longitude
+        self.rating = rating
+    }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 }
 
@@ -151,9 +181,16 @@ final class SessionStore: ObservableObject {
         return "\([stem, titles.randomElement()!].filter { !$0.isEmpty }.joined())\(nouns.randomElement()!)"
     }
 
-    func recordVisit(to restroom: Restroom, kind: String) -> EarnedOffer? {
+    func recordVisit(to restroom: Restroom, kind: String, rating: VisitRating? = nil) -> EarnedOffer? {
         visits.insert(
-            VisitRecord(placeName: restroom.name, address: restroom.address, kind: kind),
+            VisitRecord(
+                placeName: restroom.name,
+                address: restroom.address,
+                kind: kind,
+                latitude: restroom.latitude,
+                longitude: restroom.longitude,
+                rating: rating
+            ),
             at: 0
         )
         persist()
@@ -203,6 +240,27 @@ final class SessionStore: ObservableObject {
         case .unknown:
             return nil
         }
+    }
+
+    func recordCurrentLocation(
+        location: CLLocation,
+        placeName: String,
+        address: String,
+        kind: String,
+        rating: VisitRating? = nil
+    ) {
+        visits.insert(
+            VisitRecord(
+                placeName: placeName,
+                address: address,
+                kind: kind,
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                rating: rating
+            ),
+            at: 0
+        )
+        persist()
     }
 
     func saveOffer(_ offer: EarnedOffer) {
@@ -413,6 +471,10 @@ struct CheckInView: View {
     let completion: (EarnedOffer?) -> Void
     @State private var selection = "Poop"
     @State private var recorded = false
+    @State private var cleanliness = 3
+    @State private var privacy = 3
+    @State private var supplies = 3
+    @State private var experience = 3
 
     private var isNearby: Bool {
         #if DEBUG
@@ -442,8 +504,29 @@ struct CheckInView: View {
             }
             .pickerStyle(.segmented)
 
+            RoyalCard {
+                VStack(spacing: 11) {
+                    Text("Rate this throne")
+                        .font(.headline.weight(.black))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    RatingInput(title: "Cleanliness", value: $cleanliness)
+                    RatingInput(title: "Privacy", value: $privacy)
+                    RatingInput(title: "Supplies", value: $supplies)
+                    RatingInput(title: "Overall experience", value: $experience)
+                }
+            }
+
             Button {
-                let offer = session.recordVisit(to: restroom, kind: selection)
+                let offer = session.recordVisit(
+                    to: restroom,
+                    kind: selection,
+                    rating: VisitRating(
+                        cleanliness: cleanliness,
+                        privacy: privacy,
+                        supplies: supplies,
+                        experience: experience
+                    )
+                )
                 recorded = true
                 completion(offer)
                 dismiss()

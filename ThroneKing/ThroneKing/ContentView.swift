@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import Combine
 
 struct ContentView: View {
     @EnvironmentObject private var session: SessionStore
@@ -15,7 +16,8 @@ struct ContentView: View {
             MapHomeView(
                 selectedRestroom: $selectedRestroom,
                 showingFastLog: $showingFastLog,
-                locationManager: locationManager
+                locationManager: locationManager,
+                session: session
             )
             .tabItem { Label("Map", systemImage: "map.fill") }
             .tag(0)
@@ -48,6 +50,11 @@ struct ContentView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showingFastLog) {
+            FastLogView(session: session, locationManager: locationManager)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
         .sheet(item: $checkInRestroom) { restroom in
             CheckInView(
                 session: session,
@@ -60,7 +67,7 @@ struct ContentView: View {
                     earnedOffer = offer
                 }
             }
-            .presentationDetents([.height(430)])
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $earnedOffer) { offer in
@@ -75,6 +82,7 @@ private struct MapHomeView: View {
     @Binding var selectedRestroom: Restroom?
     @Binding var showingFastLog: Bool
     @ObservedObject var locationManager: LocationManager
+    @ObservedObject var session: SessionStore
     @State private var showingFilters = false
     @State private var showingList = false
     @State private var hasCenteredOnUser = false
@@ -177,43 +185,56 @@ private struct MapHomeView: View {
             VStack {
                 Spacer()
 
-                HStack(spacing: 10) {
-                    Button {
-                        locationManager.refreshLocation()
-                        centerOnUser()
-                    } label: {
-                        Image(systemName: "location.fill")
-                            .font(.headline)
-                            .foregroundStyle(TKColor.royalBlue)
-                            .frame(width: 46, height: 46)
-                            .background(.white, in: Circle())
-                            .shadow(color: TKColor.navy.opacity(0.15), radius: 10, y: 4)
-                    }
-                    .accessibilityLabel("Center map on my location")
-
-                    Button {
-                        showingList = true
-                    } label: {
-                        Label("List", systemImage: "list.bullet")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(TKColor.navy)
-                            .padding(.horizontal, 15)
-                            .frame(height: 46)
-                            .background(.white, in: Capsule())
-                            .shadow(color: TKColor.navy.opacity(0.15), radius: 10, y: 4)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        selectedRestroom = nearbySearch.restrooms.min {
-                            ($0.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude) <
-                            ($1.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            locationManager.refreshLocation()
+                            centerOnUser()
+                        } label: {
+                            Image(systemName: "location.fill")
+                                .font(.headline)
+                                .foregroundStyle(TKColor.royalBlue)
+                                .frame(width: 46, height: 46)
+                                .background(.white, in: Circle())
+                                .shadow(color: TKColor.navy.opacity(0.15), radius: 10, y: 4)
                         }
-                    } label: {
-                        Label("Nearest Throne", systemImage: "figure.walk")
+                        .accessibilityLabel("Center map on my location")
+
+                        Button {
+                            showingList = true
+                        } label: {
+                            Label("List", systemImage: "list.bullet")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(TKColor.navy)
+                                .padding(.horizontal, 15)
+                                .frame(height: 46)
+                                .background(.white, in: Capsule())
+                                .shadow(color: TKColor.navy.opacity(0.15), radius: 10, y: 4)
+                        }
+                        Spacer()
                     }
-                    .buttonStyle(RoyalButtonStyle())
+
+                    HStack(spacing: 10) {
+                        Button {
+                            locationManager.refreshLocation()
+                            showingFastLog = true
+                        } label: {
+                            Label("I pooped here", systemImage: "mappin.and.ellipse")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(RoyalButtonStyle())
+
+                        Button {
+                            selectedRestroom = nearbySearch.restrooms.min {
+                                ($0.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude) <
+                                ($1.distanceInMiles(from: locationManager.location) ?? .greatestFiniteMagnitude)
+                            }
+                        } label: {
+                            Label("Nearest", systemImage: "figure.walk")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(RoyalButtonStyle())
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -444,7 +465,16 @@ private struct RestroomDetailView: View {
                     }
                     .buttonStyle(RoyalButtonStyle())
 
-                    Button { } label: {
+                    Button {
+                        let coordinate = restroom.coordinate
+                        let destination = MKMapItem(
+                            placemark: MKPlacemark(coordinate: coordinate)
+                        )
+                        destination.name = restroom.name
+                        destination.openInMaps(launchOptions: [
+                            MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                        ])
+                    } label: {
                         Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
                             .font(.title3)
                             .foregroundStyle(.white)
@@ -494,8 +524,17 @@ private struct ScoreRow: View {
 
 private struct FastLogView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var session: SessionStore
+    @ObservedObject var locationManager: LocationManager
     @State private var selection = "Poop"
     @State private var saved = false
+    @State private var isResolving = false
+    @State private var resolvedName = "My current location"
+    @State private var resolvedAddress = "Waiting for your location…"
+    @State private var cleanliness = 3
+    @State private var privacy = 3
+    @State private var supplies = 3
+    @State private var experience = 3
     private let options = [
         ("Pee", "drop.fill"),
         ("Poop", "cloud.fill"),
@@ -504,7 +543,8 @@ private struct FastLogView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 22) {
+        ScrollView {
+            VStack(spacing: 22) {
             CrownMark(size: 62)
             VStack(spacing: 4) {
                 Text(saved ? "Your reign continues." : "Document that sh*t.")
@@ -540,26 +580,97 @@ private struct FastLogView: View {
                 }
             }
 
+            RoyalCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(resolvedName, systemImage: "location.fill")
+                        .font(.headline)
+                    Text(resolvedAddress)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    RatingInput(title: "Cleanliness", value: $cleanliness)
+                    RatingInput(title: "Privacy", value: $privacy)
+                    RatingInput(title: "Supplies", value: $supplies)
+                    RatingInput(title: "Overall experience", value: $experience)
+                }
+            }
+
             Button {
-                withAnimation(.spring(response: 0.35)) {
-                    saved = true
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    dismiss()
-                }
+                saveCurrentVisit()
             } label: {
                 Label(saved ? "Recorded" : "Record visit", systemImage: saved ? "checkmark" : "crown.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(RoyalButtonStyle())
-            .disabled(saved)
+            .disabled(saved || isResolving || locationManager.location == nil)
 
             Text("No judgment. Just stats.")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.secondary)
+            }
+            .padding(22)
         }
-        .padding(22)
         .royalScreen()
+        .task {
+            locationManager.requestLocationAccess()
+            locationManager.refreshLocation()
+            await resolveCurrentLocation()
+        }
+        .onReceive(locationManager.$location.compactMap { $0 }.prefix(1)) { _ in
+            Task { await resolveCurrentLocation() }
+        }
+    }
+
+    private func resolveCurrentLocation() async {
+        guard let location = locationManager.location else { return }
+        isResolving = true
+        defer { isResolving = false }
+        guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first else {
+            resolvedAddress = String(format: "%.5f, %.5f", location.coordinate.latitude, location.coordinate.longitude)
+            return
+        }
+        let street = [placemark.subThoroughfare, placemark.thoroughfare].compactMap { $0 }.joined(separator: " ")
+        let locality = [placemark.locality, placemark.administrativeArea, placemark.postalCode].compactMap { $0 }.joined(separator: ", ")
+        resolvedName = placemark.name ?? (street.isEmpty ? "My current location" : street)
+        resolvedAddress = [street, locality].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func saveCurrentVisit() {
+        guard let location = locationManager.location else { return }
+        session.recordCurrentLocation(
+            location: location,
+            placeName: resolvedName,
+            address: resolvedAddress,
+            kind: selection,
+            rating: VisitRating(
+                cleanliness: cleanliness,
+                privacy: privacy,
+                supplies: supplies,
+                experience: experience
+            )
+        )
+        withAnimation(.spring(response: 0.35)) { saved = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { dismiss() }
+    }
+}
+
+struct RatingInput: View {
+    let title: String
+    @Binding var value: Int
+
+    var body: some View {
+        HStack {
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach(1...5, id: \.self) { score in
+                    Button { value = score } label: {
+                        Image(systemName: "crown.fill")
+                            .foregroundStyle(score <= value ? TKColor.gold : Color.gray.opacity(0.22))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
 
@@ -770,6 +881,7 @@ private struct ProfileView: View {
 
                     Picker("Profile section", selection: $section) {
                         Text("Visits").tag("Visits")
+                        Text("Map").tag("Map")
                         Text("Badges").tag("Badges")
                         Text("Offers").tag("Offers")
                     }
@@ -790,10 +902,43 @@ private struct ProfileView: View {
                                             Text("\(visit.kind) • \(visit.date.formatted(date: .abbreviated, time: .shortened))")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
+                                            if let rating = visit.rating {
+                                                Label(
+                                                    rating.average.formatted(.number.precision(.fractionLength(1))) + " crowns",
+                                                    systemImage: "crown.fill"
+                                                )
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(TKColor.gold)
+                                            }
                                         }
                                         Spacer()
                                     }
                                 }
+                            }
+                        }
+                    } else if section == "Map" {
+                        RoyalCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Your USA throne map")
+                                    .font(.headline.weight(.black))
+                                Map(initialPosition: .region(usaRegion)) {
+                                    ForEach(visitsWithCoordinates) { visit in
+                                        if let coordinate = visit.coordinate {
+                                            Annotation(visit.placeName, coordinate: coordinate) {
+                                                Image(systemName: "crown.fill")
+                                                    .foregroundStyle(TKColor.navy)
+                                                    .padding(8)
+                                                    .background(TKColor.gold, in: Circle())
+                                            }
+                                        }
+                                    }
+                                }
+                                .mapStyle(.standard)
+                                .frame(height: 380)
+                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                Text("\(visitsWithCoordinates.count) mapped visit\(visitsWithCoordinates.count == 1 ? "" : "s")")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     } else if section == "Badges" {
@@ -832,6 +977,17 @@ private struct ProfileView: View {
     private var initials: String {
         let parts = session.username.prefix(2)
         return String(parts).uppercased()
+    }
+
+    private var visitsWithCoordinates: [VisitRecord] {
+        session.visits.filter { $0.coordinate != nil }
+    }
+
+    private var usaRegion: MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 39.5, longitude: -98.35),
+            span: MKCoordinateSpan(latitudeDelta: 35, longitudeDelta: 70)
+        )
     }
 
     private func profileStat(_ value: String, _ label: String) -> some View {

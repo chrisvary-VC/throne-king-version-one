@@ -123,7 +123,9 @@ final class NearbyBrandSearch: ObservableObject {
     @Published private(set) var loadedTexasBucees = 0
 
     private var lastSearchCenter: CLLocation?
+    private var hasCompletedNearbySearch = false
     private var hasLoadedTexasBucees = false
+    private var activeSearchID = UUID()
 
     private let searchableBrands: [LocationBrand] = [
         .starbucks, .shell, .exxon, .chevron, .valero, .quikTrip, .loves,
@@ -133,17 +135,26 @@ final class NearbyBrandSearch: ObservableObject {
 
     func search(near location: CLLocation?) async {
         let center = location ?? CLLocation(latitude: 32.9662, longitude: -96.8897)
-        if let lastSearchCenter, center.distance(from: lastSearchCenter) < 4_000, restrooms.contains(where: { $0.locationBrand != .unknown }) {
+        if let lastSearchCenter,
+           hasCompletedNearbySearch,
+           center.distance(from: lastSearchCenter) < 4_000 {
             return
         }
 
         lastSearchCenter = center
+        let searchID = UUID()
+        activeSearchID = searchID
         isSearching = true
-        defer { isSearching = false }
+        defer {
+            if activeSearchID == searchID { isSearching = false }
+        }
 
         var discovered: [Restroom] = []
         for brand in searchableBrands {
             discovered.append(contentsOf: await search(brand: brand, near: center))
+        }
+        for query in ["gas station", "travel center", "coffee shop", "public restroom"] {
+            discovered.append(contentsOf: await search(query: query, near: center))
         }
 
         if !hasLoadedTexasBucees {
@@ -152,12 +163,29 @@ final class NearbyBrandSearch: ObservableObject {
             hasLoadedTexasBucees = true
         }
 
+        guard activeSearchID == searchID else { return }
         let combined = PrototypeData.restrooms + discovered
         let unique = Dictionary(grouping: combined) {
             "\($0.name.lowercased())|\(String(format: "%.4f", $0.latitude))|\(String(format: "%.4f", $0.longitude))"
         }
         restrooms = unique.values.compactMap(\.first).sorted {
             $0.location.distance(from: center) < $1.location.distance(from: center)
+        }
+        hasCompletedNearbySearch = true
+    }
+
+    private func search(query: String, near center: CLLocation) async -> [Restroom] {
+        var request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.resultTypes = .pointOfInterest
+        request.region = MKCoordinateRegion(
+            center: center.coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.45, longitudeDelta: 0.45)
+        )
+
+        guard let response = try? await MKLocalSearch(request: request).start() else { return [] }
+        return response.mapItems.compactMap { item in
+            makeRestroom(from: item, brand: LocationBrand.matching(item.name ?? ""))
         }
     }
 

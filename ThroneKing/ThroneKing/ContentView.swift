@@ -87,6 +87,7 @@ private struct MapHomeView: View {
     @ObservedObject var session: SessionStore
     @State private var showingFilters = false
     @State private var showingList = false
+    @State private var selectedVisit: VisitRecord?
     @State private var hasCenteredOnUser = false
     @StateObject private var nearbySearch = NearbyBrandSearch()
     @State private var currentRegion = MKCoordinateRegion(
@@ -109,20 +110,23 @@ private struct MapHomeView: View {
                 ForEach(session.visits.filter { $0.coordinate != nil }) { visit in
                     if let coordinate = visit.coordinate {
                         Annotation("Your drop", coordinate: coordinate) {
-                            VStack(spacing: 2) {
-                                Image(systemName: "crown.fill")
-                                    .font(.caption.weight(.black))
-                                    .foregroundStyle(TKColor.navy)
-                                    .frame(width: 30, height: 30)
-                                    .background(TKColor.goldGradient, in: Circle())
-                                    .overlay(Circle().stroke(.white, lineWidth: 2))
-                                Text("DROP")
-                                    .font(.system(size: 8, weight: .black, design: .rounded))
-                                    .foregroundStyle(TKColor.deepBlue)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(.white, in: Capsule())
+                            Button { selectedVisit = visit } label: {
+                                VStack(spacing: 2) {
+                                    Image(systemName: "crown.fill")
+                                        .font(.caption.weight(.black))
+                                        .foregroundStyle(TKColor.navy)
+                                        .frame(width: 30, height: 30)
+                                        .background(TKColor.goldGradient, in: Circle())
+                                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                                    Text("DROP")
+                                        .font(.system(size: 8, weight: .black, design: .rounded))
+                                        .foregroundStyle(TKColor.deepBlue)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 2)
+                                        .background(.white, in: Capsule())
+                                }
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -274,6 +278,11 @@ private struct MapHomeView: View {
                 userLocation: locationManager.location,
                 restrooms: filteredRestrooms
             )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $selectedVisit) { visit in
+            DropDetailView(visit: visit)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -578,6 +587,7 @@ private struct FastLogView: View {
     @State private var quality = 3
     @State private var comments = ""
     @State private var recordedAt = Date.now
+    @State private var pinnedLocation: CLLocation?
 
     var body: some View {
         ScrollView {
@@ -591,10 +601,11 @@ private struct FastLogView: View {
         .task {
             locationManager.requestLocationAccess()
             locationManager.refreshLocation()
-            await resolveCurrentLocation()
+            if let location = locationManager.location { pin(location) }
         }
-        .onReceive(locationManager.$location.compactMap { $0 }.prefix(1)) { _ in
-            Task { await resolveCurrentLocation() }
+        .onReceive(locationManager.$location.compactMap { $0 }) { location in
+            guard pinnedLocation == nil else { return }
+            pin(location)
         }
     }
 
@@ -613,7 +624,7 @@ private struct FastLogView: View {
 
             RoyalCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Location pinned", systemImage: "mappin")
+                    Label(pinnedLocation == nil ? "Acquiring location…" : "Location pinned", systemImage: "mappin")
                         .font(.headline.weight(.black))
                         .foregroundStyle(TKColor.deepBlue)
                     Text(resolvedName)
@@ -621,10 +632,25 @@ private struct FastLogView: View {
                     Text(resolvedAddress)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let location = pinnedLocation {
+                        Text(String(format: "Lat %.5f, Lng %.5f • Accuracy ±%.0f ft", location.coordinate.latitude, location.coordinate.longitude, max(0, location.horizontalAccuracy * 3.28084)))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                     Divider()
-                    Label(recordedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    HStack {
+                        Label(recordedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Refresh Pin") {
+                            pinnedLocation = nil
+                            resolvedName = "My current location"
+                            resolvedAddress = "Refreshing your location…"
+                            locationManager.refreshLocation()
+                        }
+                        .font(.caption.weight(.bold))
+                    }
                 }
             }
 
@@ -667,7 +693,7 @@ private struct FastLogView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(RoyalButtonStyle())
-            .disabled(isResolving || locationManager.location == nil)
+            .disabled(isResolving || pinnedLocation == nil)
         }
         .padding(22)
     }
@@ -706,7 +732,7 @@ private struct FastLogView: View {
                 .buttonStyle(RoyalButtonStyle())
             }
 
-            SponsoredRewardCard(location: locationManager.location)
+            SponsoredRewardCard(location: pinnedLocation)
 
             Button("Done") { dismiss() }
                 .font(.headline.weight(.bold))
@@ -740,14 +766,20 @@ private struct FastLogView: View {
     }
 
     private var shareMessage: String {
-        guard let coordinate = locationManager.location?.coordinate else { return "I documented a ThroneKing drop. 👑" }
+        guard let coordinate = pinnedLocation?.coordinate else { return "I documented a ThroneKing drop. 👑" }
         let lat = String(format: "%.5f", coordinate.latitude)
         let lon = String(format: "%.5f", coordinate.longitude)
         return "Just documented a \(selection.lowercased()) at \(resolvedName). Cleanliness: \(cleanliness)/5 • Supply: \(supplies)/5 • Experience: \(experience)/5 • Quality: \(quality)/5 📍 https://maps.apple.com/?ll=\(lat),\(lon) — via ThroneKing"
     }
 
-    private func resolveCurrentLocation() async {
-        guard let location = locationManager.location else { return }
+    private func pin(_ location: CLLocation) {
+        guard location.horizontalAccuracy >= 0 else { return }
+        pinnedLocation = location
+        recordedAt = .now
+        Task { await resolveLocation(location) }
+    }
+
+    private func resolveLocation(_ location: CLLocation) async {
         isResolving = true
         defer { isResolving = false }
         guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first else {
@@ -761,7 +793,7 @@ private struct FastLogView: View {
     }
 
     private func saveCurrentVisit() {
-        guard let location = locationManager.location else { return }
+        guard let location = pinnedLocation else { return }
         session.recordCurrentLocation(
             location: location,
             placeName: resolvedName,
@@ -1076,9 +1108,74 @@ private struct OffersView: View {
     }
 }
 
+private struct DropDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    let visit: VisitRecord
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    RoyalCard {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Label(visit.kind, systemImage: "crown.fill")
+                                .font(.title2.weight(.black))
+                                .foregroundStyle(TKColor.deepBlue)
+                            Text(visit.placeName).font(.headline)
+                            Text(visit.address).font(.subheadline).foregroundStyle(.secondary)
+                            Label(visit.date.formatted(date: .long, time: .shortened), systemImage: "clock")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let rating = visit.rating {
+                        RoyalCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Your ratings").font(.headline.weight(.black))
+                                ScoreRow(title: "Cleanliness", score: rating.cleanliness)
+                                ScoreRow(title: "Supply", score: rating.supplies)
+                                ScoreRow(title: "Experience", score: rating.experience)
+                                if let quality = visit.poopQuality {
+                                    ScoreRow(title: "Quality", score: quality)
+                                }
+                            }
+                        }
+                    }
+
+                    if let comments = visit.comments, !comments.isEmpty {
+                        RoyalCard {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Comments").font(.headline.weight(.black))
+                                Text(comments)
+                            }
+                        }
+                    }
+
+                    if let coordinate = visit.coordinate {
+                        Button {
+                            let destination = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+                            destination.name = visit.placeName
+                            destination.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
+                        } label: {
+                            Label("View location in Maps", systemImage: "map.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(RoyalButtonStyle())
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Your Drop")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .royalScreen()
+        }
+    }
+}
+
 private struct ProfileView: View {
     @ObservedObject var session: SessionStore
     @State private var section = "Visits"
+    @State private var selectedVisit: VisitRecord?
 
     var body: some View {
         NavigationStack {
@@ -1118,7 +1215,8 @@ private struct ProfileView: View {
                             emptyCard("No visits yet", "Check in at a map location to begin your reign.", "mappin.slash")
                         } else {
                             ForEach(session.visits) { visit in
-                                RoyalCard {
+                                Button { selectedVisit = visit } label: {
+                                    RoyalCard {
                                     HStack {
                                         Image(systemName: "mappin.circle.fill")
                                             .font(.title2)
@@ -1140,6 +1238,8 @@ private struct ProfileView: View {
                                         Spacer()
                                     }
                                 }
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     } else if section == "Map" {
@@ -1151,10 +1251,13 @@ private struct ProfileView: View {
                                     ForEach(visitsWithCoordinates) { visit in
                                         if let coordinate = visit.coordinate {
                                             Annotation(visit.placeName, coordinate: coordinate) {
-                                                Image(systemName: "crown.fill")
-                                                    .foregroundStyle(TKColor.navy)
-                                                    .padding(8)
-                                                    .background(TKColor.gold, in: Circle())
+                                                Button { selectedVisit = visit } label: {
+                                                    Image(systemName: "crown.fill")
+                                                        .foregroundStyle(TKColor.navy)
+                                                        .padding(8)
+                                                        .background(TKColor.gold, in: Circle())
+                                                }
+                                                .buttonStyle(.plain)
                                             }
                                         }
                                     }
@@ -1197,6 +1300,11 @@ private struct ProfileView: View {
             }
             .navigationTitle("Your Reign")
             .royalScreen()
+            .sheet(item: $selectedVisit) { visit in
+                DropDetailView(visit: visit)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 
